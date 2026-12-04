@@ -164,3 +164,64 @@ describe('envoi direct (v0.5)', () => {
     expect(r.ok && r.bundle.playerCompanies?.[0]?.playerId).toBe('cdemob');
   });
 });
+
+import { harvest, HARVEST_DELAY_MS, type Get } from '../src/harvest';
+describe('relevé automatique (favori)', () => {
+  const P = 'cdemoparty0000000000000042', A = 'cdemoaaaaaaaaaaaaaaaaaaaa', B = 'cdemobbbbbbbbbbbbbbbbbbbb';
+  const party = { id: P, name: 'Parti Essai', abbr: 'ESS', members: [
+    { id: A, name: 'Aster', level: 3, role: 'LEADER', citizen: true }, { id: B, name: 'Bruma', level: 4, role: 'MEMBER', citizen: true },
+    { id: '../../api/admin', name: 'Piège', level: 1, role: 'MEMBER', citizen: true }] };
+  const game: Record<string, unknown> = {
+    '/api/me': { id: A, name: 'Aster', gold: '999', referralCode: 'SECRET' },
+    [`/api/parties/${P}`]: party,
+    [`/api/players/${A}/profile`]: { id: A, name: 'Aster', realCountryIso: 'FR', party: { id: P } },
+    [`/api/players/${B}/profile`]: { id: B, name: 'Bruma' },
+    [`/api/players/${A}/companies`]: [{ id: 'k1', produces: 'IRON_RAW', tier: 'T1', level: 2, regionName: 'Bali' }],
+    [`/api/players/${B}/companies`]: [],
+    '/api/market': [{ ownerId: B, side: 'SELL', itemType: 'FOOD', remaining: '5', pricePerUnit: '100' }, { ownerId: 'cdehors', side: 'SELL', itemType: 'FOOD', remaining: '9', pricePerUnit: '1', owner: { name: 'Dehors' } }],
+  };
+  const fake = (over: Record<string, number> = {}) => {
+    const calls: string[] = [];
+    const get: Get = async (path) => { calls.push(path); const st = over[path]; if (st) { delete over[path]; return { status: st, body: null }; } return path in game ? { status: 200, body: game[path] } : { status: 404, body: null }; };
+    return { get, calls };
+  };
+  const sleeps: number[] = [];
+  const sleep = async (ms: number) => { sleeps.push(ms); };
+
+  it('relève le parti puis chaque membre, lentement, sur la seule liste de routes', async () => {
+    const f = fake(); sleeps.length = 0;
+    const r = await harvest({ get: f.get, partyId: P, market: true, sleep });
+    expect(r.ok).toBe(true);
+    expect(f.calls).toEqual(['/api/me', `/api/parties/${P}`, `/api/players/${A}/profile`, `/api/players/${A}/companies`, `/api/players/${B}/profile`, `/api/players/${B}/companies`, '/api/market']);
+    expect(sleeps).toEqual(Array(f.calls.length - 1).fill(HARVEST_DELAY_MS)); // une pause entre chaque requête
+    const json = JSON.stringify(r.bundle);
+    for (const bad of ['SECRET', '999', '"FR"', 'Dehors']) expect(json).not.toContain(bad);
+    expect(f.calls.some((c) => c.includes('admin'))).toBe(false); // un identifiant douteux n'entre jamais dans une adresse
+    expect(r.bundle.profiles.map((p) => p.name)).toEqual(['Aster', 'Bruma']);
+    expect(r.bundle.playerCompanies?.[0]).toMatchObject({ playerId: A });
+    expect(r.bundle.listings.map((l) => l.ownerId)).toEqual([B]); // offres des seuls membres
+  });
+  it('sans parti réglé : prend le parti du joueur connecté', async () => {
+    const f = fake();
+    const r = await harvest({ get: f.get, partyId: null, sleep });
+    expect(r.ok && r.bundle.party?.id).toBe(P);
+    expect(f.calls.filter((c) => c === `/api/players/${A}/profile`)).toHaveLength(1); // pas relu deux fois
+  });
+  it('connexion refusée : arrêt net avec un message clair', async () => {
+    const r = await harvest({ get: fake({ '/api/me': 401 }).get, partyId: P, sleep });
+    expect(r.ok).toBe(false); expect(!r.ok && r.error).toContain('connecté');
+  });
+  it('le jeu demande de ralentir (429) : longue pause puis une relance', async () => {
+    sleeps.length = 0;
+    const f = fake({ [`/api/players/${B}/profile`]: 429 });
+    const r = await harvest({ get: f.get, partyId: P, sleep, slowdownMs: 30_000 });
+    expect(r.ok).toBe(true); expect(sleeps).toContain(30_000);
+    expect(r.ok && r.bundle.profiles).toHaveLength(2);
+  });
+  it('bouton Arrêter : s’arrête, garde ce qui a été relevé', async () => {
+    let n = 0;
+    const f = fake();
+    const r = await harvest({ get: async (p) => { n++; return f.get(p); }, partyId: P, sleep, shouldStop: () => n >= 4 });
+    expect(r.ok).toBe(false); expect(r.bundle.party?.id).toBe(P); expect(n).toBeLessThan(6);
+  });
+});

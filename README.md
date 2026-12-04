@@ -7,9 +7,10 @@ Indépendant de l'extension Parlamentum Brain.
 
 ## Principe
 - Le site **ne lit jamais le jeu lui-même** (toutes les adresses du jeu exigent une connexion).
-- Les données viennent des membres, avec le **favori « Import BRO »** : cliqué sur parlamentum.org, il écoute ce que
-  le jeu affiche pendant que le membre navigue (parti, profil, entreprises, marché), filtre par **liste blanche**
-  (ni jeton, ni argent, ni pays réel, ni présentation) et produit un code `BRO1:…` à coller sur le site.
+- Les données viennent des membres, avec le **favori « Import BRO »** : un clic sur parlamentum.org (connecté) et il
+  lit tranquillement la page du parti, puis le profil et les usines de chaque membre (GET seulement, une page toutes
+  les 1,5 s), filtre par **liste blanche** (ni jeton, ni argent, ni pays réel, ni présentation, aucun non-membre)
+  et envoie le tout au site, qui s'ouvre et affiche l'avancement. Code `BRO1:…` à coller en secours.
 - Prototype : les données restent dans le navigateur. Étape suivante : connexion Discord + base partagée.
 
 ## Lancer en local

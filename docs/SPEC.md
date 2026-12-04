@@ -21,18 +21,20 @@ limitées à ce que le jeu montre à tout joueur.
 | **Votes (phase 2)** | voir §5 |
 
 ## 3. Données : d'où elles viennent
-- Le jeu exige un jeton : **aucune lecture directe** (ni navigateur, ni serveur).
-- **Favori « Import BRO »** (`bookmarklet/src.ts`) : cliqué sur parlamentum.org, il écoute les réponses que le jeu charge
-  pendant que le membre navigue (`/api/parties/:id`, `/api/players/:id/profile`, `/api/companies`, `/api/market`,
-  `/api/me` → id + nom seulement), applique la liste blanche, et produit `BRO1:` + base64(JSON UTF-8) (`src/codec.ts`).
-- Qui importe quoi : un **responsable** importe la page du parti ; **chaque membre** importe son profil et ses
-  entreprises (= il partage sa fiche).
+- Le jeu exige un jeton : le site et le serveur ne lisent **jamais** le jeu.
+- **Favori « Import BRO »** (`bookmarklet/src.ts` + `src/harvest.ts`), depuis le 5 décembre : un clic sur parlamentum.org,
+  connecté, et il lit lui-même, tranquillement, avec la session du jeu restée dans la page : `/api/me` (id + nom
+  seulement), `/api/parties/:id`, puis pour chaque membre `/api/players/:id/profile` et `/api/players/:id/companies`,
+  enfin `/api/market` (offres des membres seulement). GET seulement, une requête à la fois, 1,5 s entre deux, pause de
+  30 s si le jeu répond 429, arrêt sur 401/403, bouton Arrêter. Environ 1 min 30 pour 30 membres. Liste blanche
+  appliquée, puis envoi direct au site (postMessage) ou code `BRO1:` en secours.
+- Qui importe quoi : **n'importe quel membre** peut relever tout le parti en un clic (ce qu'il pourrait voir à la main).
 
 ## 3 bis. Périmètre : le parti et ses membres seulement
 Cible : **un parti de 20 à 30 membres**. Le site ne suit que ce parti et ses membres. Pas de partis rivaux,
 d'atlas des régions ni de statistiques de pays (voir API-JEU.md si on change d'avis un jour).
 
-Sources, toutes passives (pages qu'un membre ouvre avec le favori ou l'extension) :
+Sources (lues par le relevé du favori, ou captées par l'extension) :
 | Donnée | Source | Qui la fournit |
 | --- | --- | --- |
 | Liste des membres, rôles, activité | page du parti | un responsable |
@@ -42,7 +44,8 @@ Sources, toutes passives (pages qu'un membre ouvre avec le favori ou l'extension
 | Ce que chacun vend | marché national | n'importe quel membre |
 
 Le favori ne garde des listes mondiales que les lignes des membres du parti : le code reste petit et aucun
-joueur extérieur au parti n'est stocké. Aucune lecture automatique : pas besoin d'accord des admins.
+joueur extérieur au parti n'est stocké. Le relevé est automatique mais lent (≈ 60 pages par relevé pour 30 membres,
+une page toutes les 1,5 s) : **à valider avec les admins du jeu** si possible, et ne pas le lancer en boucle.
 
 ## 4. Phase 2 — mise en ligne
 ### 4.1 Hébergement

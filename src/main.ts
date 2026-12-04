@@ -135,22 +135,23 @@ function viewProduction(): string {
   </section>`;
 }
 
-const partyLink = () => PARTI_SUIVI.adresse && PARTI_ID
-  ? `<a href="${esc(PARTI_SUIVI.adresse)}" target="_blank" rel="noopener noreferrer"><b>${esc(nomParti(S.party?.name))}</b></a>`
-  : `<b>${esc(nomParti(S.party?.name))}</b>`;
+/** « la page du parti X » (lien vers le jeu) ; sans nom réel connu (démo, rien importé) : « la page du parti ». */
+const partyLink = () => {
+  const nom = S.demo ? null : S.party?.name ?? (PARTI_SUIVI.nom || null);
+  const lien = (t: string) => (PARTI_SUIVI.adresse && PARTI_ID ? `<a href="${esc(PARTI_SUIVI.adresse)}" target="_blank" rel="noopener noreferrer">${t}</a>` : t);
+  return nom ? `la page du parti ${lien(`<b>${esc(nom)}</b>`)}` : `la ${lien('page du parti')}`;
+};
 
 function viewImport(): string {
   const owners = S.party?.members ?? [];
   return `<section class="card"><h2>Importer depuis le jeu</h2>
     <ol class="steps"><li><b>Installe le favori</b> : glisse ce bouton dans ta barre de favoris → <a class="btn bm" href="${esc(__BOOKMARKLET__)}" title="Glisse-moi dans tes favoris">⁂ Import BRO</a> <span id="bmhint" class="muted" hidden>Ne clique pas ici : glisse-le dans ta barre de favoris, puis clique-le sur parlamentum.org.</span></li>
-      <li>Sur <b>parlamentum.org</b>, clique le favori : un petit panneau apparaît en bas à gauche.</li>
-      <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page du parti ${partyLink()}, puis le <b>profil de chaque membre</b> et ses entreprises, le classement <b>Stats</b> (facultatif), le marché. Le favori ne garde que les membres du parti.</li>
-      <li>Clique <b>Envoyer au site BRO</b> : le site s’ouvre et reçoit tout, sans copier-coller.</li></ol>
+      <li>Sur <b>parlamentum.org</b>, connecté, clique le favori. C’est tout : il lit tranquillement ${partyLink()} puis le profil et les usines de chaque membre (une page toutes les 1,5 s, environ 1 min 30 pour 30 membres), et ce site s’ouvre pour tout recevoir. Tu peux continuer à jouer pendant ce temps.</li></ol>
     <details><summary>Le favori ne marche pas ? Version console</summary><p class="muted">F12 → Console, colle ce texte, Entrée, puis suis les mêmes étapes.</p><textarea readonly class="code">${esc(__CONSOLE_SCRIPT__)}</textarea></details>
     <p class="muted">En secours, si l’envoi direct échoue (fenêtre bloquée…), le favori affiche un code à coller ici :</p><textarea id="code" placeholder="BRO1:…"></textarea>
     <div class="row"><button class="btn" data-act="import">Importer</button>${importMsg ? `<span class="msg">${importMsg}</span>` : ''}</div>
     ${pendingOwner ? `<div class="ask"><p>Ces entreprises sont arrivées sans propriétaire. À qui sont-elles ?</p><select id="owner">${owners.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select> <button class="btn" data-act="owner">Valider</button></div>` : ''}
-    <p class="muted">Le code ne contient que des champs sur liste blanche : ni jeton de connexion, ni argent, ni pays réel. Chaque membre qui importe ses propres données partage sa fiche avec le parti.</p></section>
+    <p class="muted">Lecture seule : le favori ne fait aucune action dans le jeu. Il ne garde que des champs sur liste blanche (ni jeton de connexion, ni argent, ni pays réel) et seulement les membres du parti.</p></section>
   ${coverageCard()}
   <section class="card"><h2>Données</h2><div class="row"><button class="btn ghost" data-act="demo">Charger la démo</button><button class="btn ghost" data-act="reset">${resetArmed ? 'Confirmer : tout effacer' : 'Tout effacer'}</button></div>
     <p class="muted">Prototype : les données restent dans ce navigateur. À la mise en ligne, elles seront partagées entre les membres connectés avec Discord.</p></section>`;
@@ -213,7 +214,15 @@ if (location.hash === '#recevoir' && window.opener) {
   const opener = window.opener as Window;
   addEventListener('message', (e: MessageEvent) => {
     if (!GAME_ORIGIN.test(e.origin) || e.source !== opener) return;
-    const d = e.data as { type?: string; bundle?: unknown };
+    const d = e.data as { type?: string; bundle?: unknown; done?: unknown; total?: unknown; label?: unknown; error?: unknown };
+    if (d?.type === 'bro:progress') {
+      // Avancement du relevé (aucune donnée du jeu, juste un compteur et un nom déjà visible dans la page du parti).
+      const done = Number(d.done) || 0, total = Number(d.total) || 0, label = String(d.label ?? '').slice(0, 120);
+      importMsg = d.error ? `<span class="err">${esc(label)}</span>`
+        : total && done < total ? `<span class="msg">⏳ Relevé en cours dans le jeu : ${done + 1}/${total} membres — ${esc(label)}</span>`
+        : `<span class="msg">⏳ ${esc(label === 'Terminé' ? 'Relevé terminé, réception…' : label)}</span>`;
+      render(); return;
+    }
     if (d?.type !== 'bro:bundle') return;
     const r = validateBundle(d.bundle);
     const refus = r.ok ? applyBundle(r.bundle, 'Reçu du jeu : ') : r.error;

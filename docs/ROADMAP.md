@@ -10,6 +10,9 @@ Chaque étape : code + tests (`npm test`, `npm run check`, `python3 tests/e2e.py
 - [x] v0.5 — favori : bouton « Envoyer au site BRO » (fenêtre + postMessage, origines vérifiées, sans copier-coller ;
       code de secours si la fenêtre est bloquée ou si le site ne répond pas). `validateBundle` re-valide tout envoi,
       le filtre du parti suivi s'applique aussi à l'envoi direct. E2E : envoi direct + secours.
+- [x] Relevé en un clic (5 décembre) : `src/harvest.ts` lit parti + profil + usines de chaque membre + marché
+      (membres seulement), GET, 1,5 s entre deux pages, 429 → pause 30 s, 401 → arrêt. Avancement en direct sur le site.
+      Règles 1 et 4 de CLAUDE.md mises à jour. E2E : faux jeu qui exige son en-tête de session, jeton absent des données.
 
 ## Phase 1 bis — compléter les fiches des membres (avant la mise en ligne)
 - [x] `src/parse.ts` + favori : garder `record.topCompanies` du profil (liste blanche, voir API-JEU.md) et les
