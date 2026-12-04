@@ -1,6 +1,6 @@
 // Site BRO — interface. Pages : Vue d'ensemble, Membres, Présence, Production & apports, Importer.
 import { activity, companiesOf, contributions, countryOf, coverage, overview, presence, producerMap, productIcon, productLabel, skillsOf, type Activity } from './analysis';
-import { decodeBundle } from './codec';
+import { decodeBundle, validateBundle } from './codec';
 import { demoStore } from './demo';
 import { PARTI_ID, PARTI_SUIVI, nomParti } from './config';
 import { load, merge, onlyTrackedParty, save } from './store';
@@ -27,7 +27,7 @@ const role = (r: string) => ROLE[r] ?? r.charAt(0) + r.slice(1).toLowerCase();
 
 const PAGES = [['', 'Vue d’ensemble'], ['membres', 'Membres'], ['presence', 'Présence'], ['production', 'Production & apports'], ['importer', 'Importer']] as const;
 type Page = (typeof PAGES)[number][0];
-const page = (): Page => { const h = location.hash.replace(/^#\/?/, '') as Page; return PAGES.some(([p]) => p === h) ? h : ''; };
+const page = (): Page => { const h = location.hash.replace(/^#\/?/, '').replace(/^recevoir$/, '') as Page; return PAGES.some(([p]) => p === h) ? h : ''; };
 
 let memberQuery = '', memberSort: { k: string; dir: 1 | -1 } = { k: 'lastSeen', dir: -1 }, memberAct: Activity | 'tous' = 'tous';
 let importMsg = '', pendingOwner: Bundle | null = null, resetArmed = false;
@@ -39,6 +39,7 @@ function render() {
   <header><div class="brand"><span class="mark">⁂</span><div><b>BRO</b><small>Bretagne Réunie et Ouverte</small></div></div>
     <nav>${PAGES.map(([id, l]) => `<a href="#${id}" class="${p === id ? 'on' : ''}">${l}</a>`).join('')}</nav></header>
   ${PARTI_SUIVI.test && !S.demo ? `<div class="banner">Site en test sur un vrai parti${S.party ? ` : <b>${esc(S.party.name)}</b>` : ''}, en attendant que BRO existe dans le jeu.</div>` : ''}
+  ${importMsg && p !== 'importer' ? `<div class="banner">${importMsg}</div>` : ''}
   ${S.demo ? '<div class="banner">Données de <b>démonstration fictives</b>. Va dans <a href="#importer">Importer</a> pour charger ton vrai parti.</div>' : ''}
   <main>${!party && p !== 'importer' ? empty() : p === '' ? viewOverview() : p === 'membres' ? viewMembers() : p === 'presence' ? viewPresence() : p === 'production' ? viewProduction() : viewImport()}</main>
   <footer>Prototype · données du jeu importées par les membres, filtrées par liste blanche · rien n'est lu automatiquement dans le jeu.</footer>`;
@@ -142,11 +143,11 @@ function viewImport(): string {
   const owners = S.party?.members ?? [];
   return `<section class="card"><h2>Importer depuis le jeu</h2>
     <ol class="steps"><li><b>Installe le favori</b> : glisse ce bouton dans ta barre de favoris → <a class="btn bm" href="${esc(__BOOKMARKLET__)}" title="Glisse-moi dans tes favoris">⁂ Import BRO</a> <span id="bmhint" class="muted" hidden>Ne clique pas ici : glisse-le dans ta barre de favoris, puis clique-le sur parlamentum.org.</span></li>
-      <li>Sur <b>parlamentum.org</b>, clique le favori. Une petite fenêtre apparaît en bas à gauche.</li>
+      <li>Sur <b>parlamentum.org</b>, clique le favori : un petit panneau apparaît en bas à gauche.</li>
       <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page du parti ${partyLink()}, puis le <b>profil de chaque membre</b> et ses entreprises, le classement <b>Stats</b> (facultatif), le marché. Le favori ne garde que les membres du parti.</li>
-      <li>Clique <b>Copier le code</b>, puis colle-le ci-dessous.</li></ol>
+      <li>Clique <b>Envoyer au site BRO</b> : le site s’ouvre et reçoit tout, sans copier-coller.</li></ol>
     <details><summary>Le favori ne marche pas ? Version console</summary><p class="muted">F12 → Console, colle ce texte, Entrée, puis suis les mêmes étapes.</p><textarea readonly class="code">${esc(__CONSOLE_SCRIPT__)}</textarea></details>
-    <textarea id="code" placeholder="Colle ici le code BRO1:…"></textarea>
+    <p class="muted">En secours, si l’envoi direct échoue (fenêtre bloquée…), le favori affiche un code à coller ici :</p><textarea id="code" placeholder="BRO1:…"></textarea>
     <div class="row"><button class="btn" data-act="import">Importer</button>${importMsg ? `<span class="msg">${importMsg}</span>` : ''}</div>
     ${pendingOwner ? `<div class="ask"><p>Ces entreprises sont arrivées sans propriétaire. À qui sont-elles ?</p><select id="owner">${owners.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select> <button class="btn" data-act="owner">Valider</button></div>` : ''}
     <p class="muted">Le code ne contient que des champs sur liste blanche : ni jeton de connexion, ni argent, ni pays réel. Chaque membre qui importe ses propres données partage sa fiche avec le parti.</p></section>
@@ -175,6 +176,18 @@ function bind() {
   app.querySelector<HTMLAnchorElement>('.bm')?.addEventListener('click', (e) => { e.preventDefault(); const h = app.querySelector<HTMLElement>('#bmhint'); if (h) h.hidden = false; });
 }
 
+/** Fusionne un envoi déjà validé (code collé ou envoi direct). Renvoie le motif du refus, ou null. */
+function applyBundle(b: Bundle, prefix: string): string | null {
+  const ecarte = onlyTrackedParty(b, PARTI_ID, nomParti(S.party?.name));
+  if (ecarte && !b.profiles.length && !b.listings.length && !b.companies && !b.playerCompanies?.length && !b.stats?.length) {
+    importMsg = `<span class="err">${esc(ecarte)}</span>`; return ecarte;
+  }
+  const rep = merge(S, b); save(S);
+  pendingOwner = rep.needsOwner ? b : null;
+  importMsg = `<span class="okm">✔ ${esc(prefix + ([ecarte, ...rep.lines].filter(Boolean).join(' ') || 'rien de nouveau.'))}</span>`;
+  return null;
+}
+
 function act(a: string) {
   if (a === 'demo') { S = demoStore(now()); save(S); resetArmed = false; if (location.hash) location.hash = ''; render(); }
   else if (a === 'reset') {
@@ -185,17 +198,32 @@ function act(a: string) {
   else if (a === 'import') {
     const r = decodeBundle(app.querySelector<HTMLTextAreaElement>('#code')!.value);
     if (!r.ok) { importMsg = `<span class="err">${esc(r.error)}</span>`; render(); return; }
-    const ecarte = onlyTrackedParty(r.bundle, PARTI_ID, nomParti(S.party?.name));
-    if (ecarte && !r.bundle.profiles.length && !r.bundle.listings.length && !r.bundle.companies) { importMsg = `<span class="err">${esc(ecarte)}</span>`; render(); return; }
-    const rep = merge(S, r.bundle); save(S);
-    pendingOwner = rep.needsOwner ? r.bundle : null;
-    importMsg = `<span class="okm">✔ ${esc([ecarte, ...rep.lines].filter(Boolean).join(' ') || 'Import fait.')}</span>`;
+    applyBundle(r.bundle, '');
     render();
   } else if (a === 'owner' && pendingOwner) {
     const id = app.querySelector<HTMLSelectElement>('#owner')!.value;
     const rep = merge(S, pendingOwner, id); save(S); pendingOwner = null;
     importMsg = `<span class="okm">✔ ${esc(rep.lines.join(' '))}</span>`; render();
   }
+}
+
+// Réception directe depuis le favori : fenêtre ouverte par parlamentum.org, origine et source vérifiées.
+const GAME_ORIGIN = /^https:\/\/(www\.)?parlamentum\.org$/;
+if (location.hash === '#recevoir' && window.opener) {
+  const opener = window.opener as Window;
+  addEventListener('message', (e: MessageEvent) => {
+    if (!GAME_ORIGIN.test(e.origin) || e.source !== opener) return;
+    const d = e.data as { type?: string; bundle?: unknown };
+    if (d?.type !== 'bro:bundle') return;
+    const r = validateBundle(d.bundle);
+    const refus = r.ok ? applyBundle(r.bundle, 'Reçu du jeu : ') : r.error;
+    if (!r.ok) importMsg = `<span class="err">${esc(r.error)}</span>`;
+    const ok = !refus;
+    opener.postMessage({ type: 'bro:done', ok, text: refus ?? '' }, e.origin);
+    if (location.hash === (pendingOwner || !ok ? '#importer' : '')) render();
+    else location.hash = pendingOwner || !ok ? '#importer' : '';
+  });
+  opener.postMessage({ type: 'bro:ready' }, '*'); // ne contient rien : signale seulement que la page écoute
 }
 
 addEventListener('hashchange', render);

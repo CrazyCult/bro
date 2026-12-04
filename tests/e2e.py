@@ -1,4 +1,4 @@
-import json, os, pathlib, tempfile
+import base64, json, os, pathlib, subprocess, sys, tempfile, time
 from playwright.sync_api import sync_playwright
 DIST = pathlib.Path(__file__).resolve().parent.parent / 'dist'
 CHROME = os.environ.get('CHROME') or next((c for c in ['/usr/bin/google-chrome', r'C:\Program Files\Google\Chrome\Application\chrome.exe'] if os.path.exists(c)), None)
@@ -6,7 +6,7 @@ TMP = pathlib.Path(tempfile.gettempdir())
 import re
 # Le favori ne garde que le parti suivi (src/config.ts) : le faux parti prend son identifiant (le reste est fictif).
 PID = (re.search(r"adresse: '[^']*?(c[a-z0-9]{20,32})'", (DIST.parent/'src'/'config.ts').read_text(encoding='utf-8')) or [None, 'cpartytest00000000000000000'])[1]
-BM = (DIST / 'import-bro.js').read_text()
+BM = (DIST / 'import-bro.js').read_text(encoding='utf-8')
 GAME = 'https://www.parlamentum.org'
 party = {"id":"%PID%","name":"Parti Essai","abbr":"ESS","avatarUrl":"","description":"Test","membershipMode":"OPEN","stateName":"Republik Indonesia","hqRegionName":"Bali","skipPresidential":False,"leaderId":"cplayeraaaaaaaaaaaaaaaaaaa","candidate":None,"createdAt":"2026-11-01T00:00:00Z","abbrNextChangeAt":None,"seats":1,"myRole":None,"myApplicationPending":False,
   "members":[{"id":"cplayeraaaaaaaaaaaaaaaaaaa","name":"Alpha","avatarUrl":"","frameKey":None,"level":12,"role":"LEADER","joinedAt":"2026-11-02T00:00:00Z","lastSeenAt":"2026-12-04T18:00:00Z","citizen":True},
@@ -20,44 +20,63 @@ world = {"total":3,"players":[{"id":"cplayerbbbbbbbbbbbbbbbbbbb","name":"Bravo",
   {"id":"coutsiderxxxxxxxxxxxxxxxxx","name":"HORSPARTI","avatarUrl":"","level":50,"strength":1,"education":1,"economySkill":1,"xp":1,"citizenSince":"x","inactiveAt":None,"citizenState":{"name":"X"}}]}
 party = json.loads(json.dumps(party).replace('%PID%', PID)); profile = json.loads(json.dumps(profile).replace('%PID%', PID))
 API = {'/api/players/cplayerbbbbbbbbbbbbbbbbbbb/companies': pcompanies, '/api/world/players': world, '/api/parties/' + PID: party, '/api/players/cplayeraaaaaaaaaaaaaaaaaaa/profile': profile, '/api/me': me, '/api/companies': companies, '/api/market': market}
-# Le favori n'est cliqué qu'après la page du parti ? Non : ordre quelconque, le classement est filtré au moment de copier.
+# Ordre quelconque : le classement est filtré aux membres du parti au moment de l'envoi.
 GAME_HTML = "<html><body><h1>Faux jeu</h1><script>window.go=async()=>{for(const p of %s){await fetch(p+(p.includes('world')?'?scope=world&sort=xp':''),{headers:{authorization:'Bearer FAKE'}});}}</script></body></html>" % json.dumps(list(API))
-with sync_playwright() as p:
+# Le site est servi en local sur 8765 : c'est l'adresse figée dans le favori par un build local (scripts/build.mjs).
+SITE = 'http://localhost:8765'
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8765', '-d', str(DIST)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)
+BAD = ['PRIVE','"FR"','SECRET','85800','Bearer','FAKE','HORSPARTI']
+try:
+  with sync_playwright() as p:
     b = p.chromium.launch(executable_path=CHROME)
-    ctx = b.new_context(viewport={'width':1300,'height':900}, permissions=['clipboard-read','clipboard-write'])
+    ctx = b.new_context(viewport={'width':1300,'height':900})
     def route(r):
         path = r.request.url.replace(GAME,'').split('?')[0]
         if path in API: return r.fulfill(status=200, content_type='application/json', body=json.dumps(API[path]))
         return r.fulfill(status=200, content_type='text/html', body=GAME_HTML)
     ctx.route(GAME + '/**', route)
+
+    # 1) Envoi direct : favori → « Envoyer au site BRO » → le site s'ouvre et reçoit.
     g = ctx.new_page(); g.goto(GAME + '/dashboard')
-    g.evaluate(BM)                       # clic sur le favori
-    g.evaluate('go()'); g.wait_for_timeout(500)
-    g.screenshot(path=str(TMP/'bro-bm.png'), clip={'x':0,'y':560,'width':400,'height':340})
-    g.locator('div >> nth=0').first  # noop
-    g.evaluate("document.querySelector('div').shadowRoot.getElementById('c').click()"); g.wait_for_timeout(300)
-    code = g.evaluate('navigator.clipboard.readText()')
-    assert code.startswith('BRO1:'), code[:40]
-    import base64
-    raw = base64.b64decode(code[5:]).decode()
-    for bad in ['PRIVE','"FR"','SECRET','85800','Bearer','FAKE','HORSPARTI']: assert bad not in raw, bad
-    assert 'Mine Bravo' in raw and '4321' in raw
-    s = ctx.new_page(); s.goto((DIST/'index.html').as_uri() + '#/importer')
-    s.fill('#code', code); s.click('[data-act=import]'); s.wait_for_timeout(200)
-    msg = s.inner_text('.msg'); print('IMPORT:', msg)
-    s.goto((DIST/'index.html').as_uri() + '#/membres'); s.wait_for_timeout(200)
-    txt = s.inner_text('main'); assert 'Alpha' in txt and 'Bravo' in txt and 'Valencia' in txt and '4' in txt
+    g.evaluate(BM); g.evaluate('go()'); g.wait_for_timeout(500)
+    g.screenshot(path=str(TMP/'bro-bm.png'), clip={'x':0,'y':500,'width':400,'height':400})
+    with ctx.expect_page() as pop:
+        g.evaluate("document.querySelector('div').shadowRoot.getElementById('c').click()")
+    s = pop.value; s.wait_for_load_state(); g.wait_for_timeout(1500)
+    msg = g.evaluate("document.querySelector('div').shadowRoot.getElementById('m').textContent")
+    print('FAVORI:', msg); assert 'Envoyé' in msg, msg
+    raw = s.evaluate("localStorage.getItem('broSite.v1')") or ''
+    for bad in BAD: assert bad not in raw, bad
+    assert 'Mine Bravo' in raw and '4321' in raw, 'usines et classement reçus'
+    print('SITE:', s.inner_text('.banner') if s.query_selector('.banner') else '')
+    s.goto(SITE + '/#membres'); s.wait_for_timeout(300)
+    txt = s.inner_text('main'); assert 'Alpha' in txt and 'Bravo' in txt and 'Valencia' in txt
     assert '33' in txt, 'compétence Éco de Bravo venue du classement'
-    s.goto((DIST/'index.html').as_uri() + '#/production'); s.wait_for_timeout(200)
+    s.goto(SITE + '/#production'); s.wait_for_timeout(300)
     t = s.inner_text('main'); print('ÉCHANGE:', 'Bravo produit' in t); assert 'Bravo produit' in t and 'Charbon' in t
-    s.goto((DIST/'index.html').as_uri() + '#importer'); s.wait_for_timeout(200)
+    s.goto(SITE + '/#importer'); s.wait_for_timeout(300)
     t = s.inner_text('main'); print('COUVERTURE:', 'Profils connus : 1/2' in t); assert 'Profils connus : 1/2' in t
-    # démo + captures
-    s.goto((DIST/'index.html').as_uri() + '#/importer'); s.on('dialog', lambda d: d.accept())
+
+    # 2) Secours : fenêtre bloquée → le favori affiche un code à coller.
+    g2 = ctx.new_page(); g2.goto(GAME + '/dashboard')
+    g2.evaluate('window.open = () => null'); g2.evaluate(BM); g2.evaluate('go()'); g2.wait_for_timeout(500)
+    g2.evaluate("document.querySelector('div').shadowRoot.getElementById('c').click()"); g2.wait_for_timeout(200)
+    code = g2.evaluate("document.querySelector('div').shadowRoot.querySelector('textarea').value")
+    assert code.startswith('BRO1:'), code[:40]
+    dec = base64.b64decode(code[5:]).decode()
+    for bad in BAD: assert bad not in dec, bad
+    s.evaluate("localStorage.clear()"); s.goto(SITE + '/#importer'); s.reload(); s.wait_for_timeout(300)
+    s.fill('#code', code); s.click('[data-act=import]'); s.wait_for_timeout(300)
+    print('SECOURS:', s.inner_text('.msg')); assert 'Parti Essai' in s.inner_text('.msg')
+
+    # démo + captures (onglet neuf : la fenêtre ouverte par le favori reste en arrière-plan)
+    s = ctx.new_page(); s.goto(SITE + '/#importer'); s.wait_for_timeout(200)
     s.click('[data-act=demo]'); s.wait_for_timeout(200)
     for name, h in [('overview',''),('membres','membres'),('presence','presence'),('production','production'),('importer','importer')]:
-        s.goto((DIST/'index.html').as_uri() + '#/' + h); s.wait_for_timeout(200)
+        s.goto(SITE + '/#' + h); s.wait_for_timeout(200)
         s.screenshot(path=str(TMP/f'bro-{name}.png'), full_page=True)
-    errs=[]
     b.close()
+finally:
+    srv.terminate()
 print('E2E OK')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activity, companiesOf, contributions, countryOf, coverage, overview, presence, producerMap, skillsOf } from '../src/analysis';
-import { decodeBundle, encodeBundle } from '../src/codec';
+import { decodeBundle, encodeBundle, validateBundle } from '../src/codec';
 import { demoStore } from '../src/demo';
 import { parsePlayerCompanies, parseProfile, parseWorldPlayers } from '../src/parse';
 import { merge, onlyTrackedParty } from '../src/store';
@@ -145,5 +145,22 @@ describe('fiches des membres complétées (phase 1 bis)', () => {
     expect(coverage(d).known).toBe(18);
     expect(Object.keys(d.stats)).toHaveLength(6);
     expect(d.party!.members.filter((m) => skillsOf(d, m.id)).length).toBe(24);
+  });
+});
+
+describe('envoi direct (v0.5)', () => {
+  it('un envoi est re-validé : champs privés retirés, envoi vide ou étranger refusé', () => {
+    const r = validateBundle({ v: 1, at: '2026-12-04T20:00:00Z', by: { id: 'c1', name: 'A' }, profiles: [{ id: 'c1', name: 'A', realCountryIso: 'FR', about: 'x', gold: '999' }] });
+    expect(r.ok).toBe(true);
+    const json = JSON.stringify(r.ok && r.bundle);
+    expect(json).not.toContain('"FR"'); expect(json).not.toContain('999');
+    expect(validateBundle({ v: 1 }).ok).toBe(false);
+    expect(validateBundle('n’importe quoi').ok).toBe(false);
+    expect(validateBundle([{ v: 1 }]).ok).toBe(false);
+  });
+  it('date invalide remplacée, ancienne forme { ownerId } des usines acceptée', () => {
+    const r = validateBundle({ v: 1, at: 'pas une date', by: null, playerCompanies: [{ ownerId: 'cdemob', list: [{ id: 'k', produces: 'IRON_RAW', tier: 'T1', level: 2, regionName: 'Lampung' }] }] });
+    expect(r.ok && Number.isNaN(Date.parse(r.bundle.at))).toBe(false);
+    expect(r.ok && r.bundle.playerCompanies?.[0]?.playerId).toBe('cdemob');
   });
 });

@@ -20,6 +20,11 @@ npm test           # tests unitaires
 ```
 Ouvre `dist/index.html` dans un navigateur.
 
+## Adresse du site dans le favori
+Le favori envoie directement au site (fenêtre + postMessage, origine vérifiée des deux côtés). Son adresse est figée
+à la construction : variable `BRO_SITE_URL`, sinon l'adresse de production Vercel (`VERCEL_PROJECT_PRODUCTION_URL`),
+sinon `http://localhost:8765` (tests). Si le jeu bloque la fenêtre, le favori affiche un code de secours à coller.
+
 ## Mettre en ligne sur Vercel (gratuit)
 1. Crée un compte sur vercel.com (connexion avec GitHub conseillée).
 2. Mets ce dossier dans un dépôt GitHub (privé), puis sur Vercel : **Add New → Project → Import** ce dépôt.

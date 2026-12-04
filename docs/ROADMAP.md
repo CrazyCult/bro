@@ -7,6 +7,9 @@ Chaque étape : code + tests (`npm test`, `npm run check`, `python3 tests/e2e.py
 - [x] Parti suivi réglable (`src/config.ts`) : le favori et l'import écartent tout autre parti.
 - [x] Phase 1 bis (4 décembre) : `topCompanies` du profil, `/api/players/:id/companies`, `/api/world/players` filtré
       aux membres (favori ET fusion), colonne XP, « inactif (jeu) », couverture « Profils connus » sur Importer.
+- [x] v0.5 — favori : bouton « Envoyer au site BRO » (fenêtre + postMessage, origines vérifiées, sans copier-coller ;
+      code de secours si la fenêtre est bloquée ou si le site ne répond pas). `validateBundle` re-valide tout envoi,
+      le filtre du parti suivi s'applique aussi à l'envoi direct. E2E : envoi direct + secours.
 
 ## Phase 1 bis — compléter les fiches des membres (avant la mise en ligne)
 - [x] `src/parse.ts` + favori : garder `record.topCompanies` du profil (liste blanche, voir API-JEU.md) et les

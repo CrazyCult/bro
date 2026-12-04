@@ -19,30 +19,37 @@ function b64decode(s: string): string {
 
 export const encodeBundle = (b: Bundle) => PREFIX + b64encode(JSON.stringify(b));
 
-/** Décode et RE-VALIDE tout le contenu (un code peut avoir été modifié à la main). */
+/** Décode un code collé, puis re-valide tout son contenu. */
 export function decodeBundle(code: string): { ok: true; bundle: Bundle } | { ok: false; error: string } {
   const t = code.trim().replace(/\s+/g, '');
   if (!t.startsWith(PREFIX)) return { ok: false, error: 'Ce n’est pas un code BRO (il doit commencer par BRO1:).' };
-  let raw: Record<string, unknown>;
+  let raw: unknown;
   try { raw = JSON.parse(b64decode(t.slice(PREFIX.length))); } catch { return { ok: false, error: 'Code illisible : il a peut-être été coupé pendant le copier-coller.' }; }
-  if (!raw || raw.v !== 1) return { ok: false, error: 'Version de code inconnue.' };
+  return validateBundle(raw);
+}
+
+/** RE-VALIDE un envoi (code collé ou envoi direct du favori, il a pu être modifié) : tout repasse par la liste blanche. */
+export function validateBundle(input: unknown): { ok: true; bundle: Bundle } | { ok: false; error: string } {
+  const raw = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+  if (raw.v !== 1) return { ok: false, error: 'Version de données inconnue.' };
   const by = raw.by && typeof raw.by === 'object' ? raw.by as { id?: unknown; name?: unknown } : null;
   const c = raw.companies && typeof raw.companies === 'object' ? raw.companies as { ownerId?: unknown; list?: unknown } : null;
   const list: Company[] = c ? parseCompanies(c.list) : [];
   const bundle: Bundle = {
     v: 1,
-    at: typeof raw.at === 'string' ? raw.at : new Date().toISOString(),
+    at: typeof raw.at === 'string' && !Number.isNaN(Date.parse(raw.at)) ? raw.at : new Date().toISOString(),
     by: by && typeof by.id === 'string' && typeof by.name === 'string' ? { id: by.id, name: by.name } : null,
     party: raw.party ? parseParty(raw.party) : null,
     profiles: Array.isArray(raw.profiles) ? raw.profiles.flatMap((p) => { const x = parseProfile(p); return x ? [x] : []; }) : [],
     listings: parseListings(raw.listings),
     companies: list.length ? { ownerId: c && typeof c.ownerId === 'string' ? c.ownerId : null, list } : null,
     playerCompanies: Array.isArray(raw.playerCompanies) ? raw.playerCompanies.flatMap((x) => {
-      const e = x && typeof x === 'object' ? x as { playerId?: unknown; list?: unknown } : {};
-      return typeof e.playerId === 'string' ? [{ playerId: e.playerId, list: parsePlayerCompanies(e.list) }] : [];
+      const e = (x && typeof x === 'object' ? x : {}) as { playerId?: unknown; ownerId?: unknown; list?: unknown };
+      const pid = typeof e.playerId === 'string' ? e.playerId : typeof e.ownerId === 'string' ? e.ownerId : null; // ownerId : forme du zip v0.5
+      return pid ? [{ playerId: pid, list: parsePlayerCompanies(e.list) }] : [];
     }) : [],
     stats: parseWorldPlayers(raw.stats),
   };
-  if (!bundle.party && !bundle.profiles.length && !bundle.listings.length && !bundle.companies && !bundle.playerCompanies!.length && !bundle.stats!.length) return { ok: false, error: 'Le code ne contient rien d’utilisable.' };
+  if (!bundle.party && !bundle.profiles.length && !bundle.listings.length && !bundle.companies && !bundle.playerCompanies!.length && !bundle.stats!.length) return { ok: false, error: 'Rien d’utilisable dans cet envoi.' };
   return { ok: true, bundle };
 }

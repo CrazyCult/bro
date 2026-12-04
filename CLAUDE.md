@@ -24,7 +24,7 @@ npm install
 npm run build     # esbuild → dist/ (site statique + favori intégré)
 npm test          # vitest (tests unitaires)
 npm run check     # tsc --noEmit
-python3 tests/e2e.py   # Playwright : favori sur un faux site du jeu → import → vues (Chrome requis)
+python3 tests/e2e.py   # Playwright : favori sur un faux site du jeu → envoi direct + secours → vues (Chrome requis, build local)
 ```
 
 ## Architecture actuelle (prototype v0.1)
@@ -32,6 +32,7 @@ python3 tests/e2e.py   # Playwright : favori sur un faux site du jeu → import 
 - Stockage local (`src/store.ts`, localStorage) — à remplacer par l'API serveur en phase 2 sans changer `merge()`.
 - `src/catalog.ts` est une copie du catalogue du simulateur BRO (recettes) : ne pas le modifier ici sans le noter.
 - Parti suivi : `src/config.ts` (`PARTI_SUIVI`). En test sur un vrai parti (parties/cmv2nywyp04pyrohdl00ylgrk) ; au lancement de BRO, changer l'adresse. Le favori et l'import écartent la page de tout autre parti.
+- Envoi direct favori → site : `#recevoir` (src/main.ts) n'accepte que les messages de parlamentum.org venant de la fenêtre qui l'a ouvert ; adresse du site figée au build (`BRO_SITE_URL` / `VERCEL_PROJECT_PRODUCTION_URL`).
 - Routage par hash simple : `#membres`, `#presence`, `#production`, `#importer` (pas de `#/chemin`).
 - Pas de `alert`/`confirm`/`prompt` (bloqués dans l'aperçu Claude) : messages et confirmations dans la page.
 
