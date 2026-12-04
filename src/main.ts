@@ -45,7 +45,7 @@ function render() {
   bind();
 }
 
-const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page de ${esc(nomParti(S.party?.name))} depuis le jeu, ou essaie le site avec des données fictives.</p>
+const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page du parti${PARTI_SUIVI.nom ? ` ${esc(PARTI_SUIVI.nom)}` : ''} depuis le jeu, ou essaie le site avec des données fictives.</p>
   <div class="row"><a class="btn" href="#importer">Importer</a><button class="btn ghost" data-act="demo">Charger la démo</button></div></section>`;
 
 function viewOverview(): string {
