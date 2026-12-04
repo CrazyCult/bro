@@ -2,7 +2,8 @@
 import { activity, contributions, countryOf, overview, presence, producerMap, productIcon, productLabel, type Activity } from './analysis';
 import { decodeBundle } from './codec';
 import { demoStore } from './demo';
-import { load, merge, save } from './store';
+import { PARTI_ID, PARTI_SUIVI } from './config';
+import { load, merge, onlyTrackedParty, save } from './store';
 import type { Bundle, Store } from './types';
 
 declare const __BOOKMARKLET__: string;
@@ -37,13 +38,14 @@ function render() {
   app.innerHTML = `
   <header><div class="brand"><span class="mark">⁂</span><div><b>BRO</b><small>Bretagne Réunie et Ouverte</small></div></div>
     <nav>${PAGES.map(([id, l]) => `<a href="#${id}" class="${p === id ? 'on' : ''}">${l}</a>`).join('')}</nav></header>
+  ${PARTI_SUIVI.test && !S.demo ? `<div class="banner">Site en test sur un vrai parti : <b>${esc(PARTI_SUIVI.nom)}</b>, en attendant que BRO existe dans le jeu.</div>` : ''}
   ${S.demo ? '<div class="banner">Données de <b>démonstration fictives</b>. Va dans <a href="#importer">Importer</a> pour charger ton vrai parti.</div>' : ''}
   <main>${!party && p !== 'importer' ? empty() : p === '' ? viewOverview() : p === 'membres' ? viewMembers() : p === 'presence' ? viewPresence() : p === 'production' ? viewProduction() : viewImport()}</main>
   <footer>Prototype · données du jeu importées par les membres, filtrées par liste blanche · rien n'est lu automatiquement dans le jeu.</footer>`;
   bind();
 }
 
-const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page de ton parti depuis le jeu, ou essaie le site avec des données fictives.</p>
+const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page de ${esc(PARTI_SUIVI.nom)} depuis le jeu, ou essaie le site avec des données fictives.</p>
   <div class="row"><a class="btn" href="#importer">Importer</a><button class="btn ghost" data-act="demo">Charger la démo</button></div></section>`;
 
 function viewOverview(): string {
@@ -130,12 +132,16 @@ function viewProduction(): string {
   </section>`;
 }
 
+const partyLink = () => PARTI_SUIVI.adresse && PARTI_ID
+  ? `<a href="${esc(PARTI_SUIVI.adresse)}" target="_blank" rel="noopener noreferrer"><b>${esc(PARTI_SUIVI.nom)}</b></a>`
+  : `<b>${esc(PARTI_SUIVI.nom)}</b>`;
+
 function viewImport(): string {
   const owners = S.party?.members ?? [];
   return `<section class="card"><h2>Importer depuis le jeu</h2>
     <ol class="steps"><li><b>Installe le favori</b> : glisse ce bouton dans ta barre de favoris → <a class="btn bm" href="${esc(__BOOKMARKLET__)}" title="Glisse-moi dans tes favoris">⁂ Import BRO</a> <span id="bmhint" class="muted" hidden>Ne clique pas ici : glisse-le dans ta barre de favoris, puis clique-le sur parlamentum.org.</span></li>
       <li>Sur <b>parlamentum.org</b>, clique le favori. Une petite fenêtre apparaît en bas à gauche.</li>
-      <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page de ton parti (responsables), ton profil, tes entreprises, le marché.</li>
+      <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page du parti ${partyLink()} (responsables), ton profil, tes entreprises, le marché.</li>
       <li>Clique <b>Copier le code</b>, puis colle-le ci-dessous.</li></ol>
     <details><summary>Le favori ne marche pas ? Version console</summary><p class="muted">F12 → Console, colle ce texte, Entrée, puis suis les mêmes étapes.</p><textarea readonly class="code">${esc(__CONSOLE_SCRIPT__)}</textarea></details>
     <textarea id="code" placeholder="Colle ici le code BRO1:…"></textarea>
@@ -168,9 +174,11 @@ function act(a: string) {
   else if (a === 'import') {
     const r = decodeBundle(app.querySelector<HTMLTextAreaElement>('#code')!.value);
     if (!r.ok) { importMsg = `<span class="err">${esc(r.error)}</span>`; render(); return; }
+    const ecarte = onlyTrackedParty(r.bundle, PARTI_ID, PARTI_SUIVI.nom);
+    if (ecarte && !r.bundle.profiles.length && !r.bundle.listings.length && !r.bundle.companies) { importMsg = `<span class="err">${esc(ecarte)}</span>`; render(); return; }
     const rep = merge(S, r.bundle); save(S);
     pendingOwner = rep.needsOwner ? r.bundle : null;
-    importMsg = `<span class="okm">✔ ${esc(rep.lines.join(' ') || 'Import fait.')}</span>`;
+    importMsg = `<span class="okm">✔ ${esc([ecarte, ...rep.lines].filter(Boolean).join(' ') || 'Import fait.')}</span>`;
     render();
   } else if (a === 'owner' && pendingOwner) {
     const id = app.querySelector<HTMLSelectElement>('#owner')!.value;

@@ -17,7 +17,7 @@ Chaque étape : code + tests (`npm test`, `npm run check`, `python3 tests/e2e.py
 7. [ ] Votes (§5) : création, bulletin, clôture, historique, page « Votes ». Tests : une voix par personne,
        vote secret sans lien personne/choix, quorum, majorité deux tiers, électeur trop récent refusé.
 8. [ ] Option : annonces du bot Discord.
-9. [ ] Bascule sur BRO quand le parti existe dans le jeu ; puis branchement de l'extension Parlamentum Brain.
+9. [ ] Bascule sur BRO quand le parti existe dans le jeu (changer `adresse`, `nom`, `test: false` dans `src/config.ts`) ; puis branchement de l'extension Parlamentum Brain.
 
 ## Plus tard
 - Joueurs non membres présents dans une région (après relevé de la page région).

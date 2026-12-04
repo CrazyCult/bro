@@ -14,6 +14,17 @@ export function save(s: Store) { try { localStorage.setItem(KEY, JSON.stringify(
 export type MergeReport = { lines: string[]; needsOwner: boolean };
 
 /**
+ * Ne garde la page de parti d'un import que si c'est le parti suivi (`partiId`, voir config.ts).
+ * Sans parti suivi configuré, tout est gardé. Renvoie un message si la page a été écartée.
+ */
+export function onlyTrackedParty(b: Bundle, partiId: string | null, nom: string): string | null {
+  if (!partiId || !b.party || b.party.id === partiId) return null;
+  const autre = b.party.name;
+  b.party = null;
+  return `Page du parti « ${autre} » ignorée : le site suit ${nom}.`;
+}
+
+/**
  * Fusionne un import. Les données plus récentes remplacent les anciennes.
  * `ownerId` sert quand des entreprises arrivent sans propriétaire connu.
  */

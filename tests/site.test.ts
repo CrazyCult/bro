@@ -3,7 +3,8 @@ import { activity, contributions, countryOf, overview, presence, producerMap } f
 import { decodeBundle, encodeBundle } from '../src/codec';
 import { demoStore } from '../src/demo';
 import { parseProfile } from '../src/parse';
-import { merge } from '../src/store';
+import { merge, onlyTrackedParty } from '../src/store';
+import { idDepuisAdresse } from '../src/config';
 import { emptyStore, type Bundle } from '../src/types';
 
 const NOW = Date.parse('2026-12-04T20:00:00Z');
@@ -71,5 +72,25 @@ describe('analyses (démo)', () => {
     const all = presence(s).flatMap((g) => g.rows);
     expect(all.length).toBe(18);
     for (const r of all) if (r.profile.region?.slug === r.profile.citizenRegion?.slug) expect(r.status).toBe('chez lui');
+  });
+});
+
+describe('parti suivi', () => {
+  const party = (id: string, name: string) => ({ id, name, abbr: 'X', description: '', stateName: null, hqRegionName: null, leaderId: null, seats: 0, membershipMode: null, members: [] });
+  const ID = 'cdemoparty0000000000000001';
+  it('l’identifiant est tiré de l’adresse du jeu', () => {
+    expect(idDepuisAdresse(`https://parlamentum.org/parties/${ID}`)).toBe(ID);
+    expect(idDepuisAdresse('')).toBeNull();
+  });
+  it('la page d’un autre parti est écartée, le reste de l’import est gardé', () => {
+    const b: Bundle = { v: 1, at: 'z', by: null, party: party('cdemoparty0000000000000002', 'Autre'), profiles: [], listings: [], companies: null };
+    expect(onlyTrackedParty(b, ID, 'Unione Milan')).toContain('Autre');
+    expect(b.party).toBeNull();
+  });
+  it('le parti suivi passe, et sans réglage tout passe', () => {
+    const b: Bundle = { v: 1, at: 'z', by: null, party: party(ID, 'Unione Milan'), profiles: [], listings: [], companies: null };
+    expect(onlyTrackedParty(b, ID, 'Unione Milan')).toBeNull(); expect(b.party?.id).toBe(ID);
+    const c: Bundle = { ...b, party: party('cdemoparty0000000000000002', 'Autre') };
+    expect(onlyTrackedParty(c, null, 'Unione Milan')).toBeNull(); expect(c.party).not.toBeNull();
   });
 });

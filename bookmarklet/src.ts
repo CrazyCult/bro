@@ -2,6 +2,7 @@
 // N'envoie AUCUNE requête au jeu : il écoute les réponses que le jeu charge pendant que tu navigues.
 // Ne lit jamais le jeton ni les cookies. Filtre tout par liste blanche AVANT de produire le code.
 // Rien ne part tant que tu n'as pas copié le code toi-même.
+import { PARTI_ID, PARTI_SUIVI } from '../src/config';
 import { encodeBundle } from '../src/codec';
 import { parseCompanies, parseListings, parseParty, parseProfile } from '../src/parse';
 import type { Bundle, Company, Listing, Party, Profile } from '../src/types';
@@ -18,7 +19,7 @@ if (!/parlamentum\./.test(location.hostname)) {
     { party: null, profiles: new Map(), listings: null, companies: null, me: null };
 
   const take = (path: string, j: unknown) => {
-    if (/^\/api\/parties\/[^/]+$/.test(path)) { const p = parseParty(j); if (p) cap.party = p; }
+    if (/^\/api\/parties\/[^/]+$/.test(path)) { const p = parseParty(j); if (p && (!PARTI_ID || p.id === PARTI_ID)) cap.party = p; }
     else if (/^\/api\/players\/[^/]+\/profile$/.test(path)) { const p = parseProfile(j); if (p) cap.profiles.set(p.id, p); }
     else if (path === '/api/market') cap.listings = parseListings(j);
     else if (path === '/api/companies') cap.companies = parseCompanies(j);
@@ -77,7 +78,7 @@ if (!/parlamentum\./.test(location.hostname)) {
       button{font:600 13px system-ui;border-radius:9px;border:1px solid #d4a72c;background:#d4a72c;color:#141414;padding:7px 10px;cursor:pointer}
       button.s{background:none;color:#f2d27a} .r{display:flex;gap:8px;margin-top:8px} small{color:#93a0b8}</style>
       <div class="b"><h1>⁂ Import BRO</h1>
-      <p>Navigue dans le jeu avec ses menus, <b>sans recharger</b> : ouvre la page du parti, ton profil, tes entreprises, le marché.</p>
+      <p>Navigue dans le jeu avec ses menus, <b>sans recharger</b> : ouvre la page du parti ${esc(PARTI_SUIVI.nom)}, ton profil, tes entreprises, le marché.</p>
       <ul><li>${ok(!!cap.party)} Parti${cap.party ? ` : ${esc(cap.party.name)} (${cap.party.members.length} membres)` : ''}</li>
       <li>${ok(cap.profiles.size > 0)} Profils : ${cap.profiles.size}</li>
       <li>${ok(!!cap.companies)} Mes entreprises${cap.companies ? ` : ${cap.companies.length}` : ''}</li>
