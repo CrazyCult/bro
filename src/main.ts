@@ -2,7 +2,7 @@
 import { activity, contributions, countryOf, overview, presence, producerMap, productIcon, productLabel, type Activity } from './analysis';
 import { decodeBundle } from './codec';
 import { demoStore } from './demo';
-import { PARTI_ID, PARTI_SUIVI } from './config';
+import { PARTI_ID, PARTI_SUIVI, nomParti } from './config';
 import { load, merge, onlyTrackedParty, save } from './store';
 import type { Bundle, Store } from './types';
 
@@ -38,14 +38,14 @@ function render() {
   app.innerHTML = `
   <header><div class="brand"><span class="mark">⁂</span><div><b>BRO</b><small>Bretagne Réunie et Ouverte</small></div></div>
     <nav>${PAGES.map(([id, l]) => `<a href="#${id}" class="${p === id ? 'on' : ''}">${l}</a>`).join('')}</nav></header>
-  ${PARTI_SUIVI.test && !S.demo ? `<div class="banner">Site en test sur un vrai parti : <b>${esc(PARTI_SUIVI.nom)}</b>, en attendant que BRO existe dans le jeu.</div>` : ''}
+  ${PARTI_SUIVI.test && !S.demo ? `<div class="banner">Site en test sur un vrai parti${S.party ? ` : <b>${esc(S.party.name)}</b>` : ''}, en attendant que BRO existe dans le jeu.</div>` : ''}
   ${S.demo ? '<div class="banner">Données de <b>démonstration fictives</b>. Va dans <a href="#importer">Importer</a> pour charger ton vrai parti.</div>' : ''}
   <main>${!party && p !== 'importer' ? empty() : p === '' ? viewOverview() : p === 'membres' ? viewMembers() : p === 'presence' ? viewPresence() : p === 'production' ? viewProduction() : viewImport()}</main>
   <footer>Prototype · données du jeu importées par les membres, filtrées par liste blanche · rien n'est lu automatiquement dans le jeu.</footer>`;
   bind();
 }
 
-const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page de ${esc(PARTI_SUIVI.nom)} depuis le jeu, ou essaie le site avec des données fictives.</p>
+const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page de ${esc(nomParti(S.party?.name))} depuis le jeu, ou essaie le site avec des données fictives.</p>
   <div class="row"><a class="btn" href="#importer">Importer</a><button class="btn ghost" data-act="demo">Charger la démo</button></div></section>`;
 
 function viewOverview(): string {
@@ -133,8 +133,8 @@ function viewProduction(): string {
 }
 
 const partyLink = () => PARTI_SUIVI.adresse && PARTI_ID
-  ? `<a href="${esc(PARTI_SUIVI.adresse)}" target="_blank" rel="noopener noreferrer"><b>${esc(PARTI_SUIVI.nom)}</b></a>`
-  : `<b>${esc(PARTI_SUIVI.nom)}</b>`;
+  ? `<a href="${esc(PARTI_SUIVI.adresse)}" target="_blank" rel="noopener noreferrer"><b>${esc(nomParti(S.party?.name))}</b></a>`
+  : `<b>${esc(nomParti(S.party?.name))}</b>`;
 
 function viewImport(): string {
   const owners = S.party?.members ?? [];
@@ -174,7 +174,7 @@ function act(a: string) {
   else if (a === 'import') {
     const r = decodeBundle(app.querySelector<HTMLTextAreaElement>('#code')!.value);
     if (!r.ok) { importMsg = `<span class="err">${esc(r.error)}</span>`; render(); return; }
-    const ecarte = onlyTrackedParty(r.bundle, PARTI_ID, PARTI_SUIVI.nom);
+    const ecarte = onlyTrackedParty(r.bundle, PARTI_ID, nomParti(S.party?.name));
     if (ecarte && !r.bundle.profiles.length && !r.bundle.listings.length && !r.bundle.companies) { importMsg = `<span class="err">${esc(ecarte)}</span>`; render(); return; }
     const rep = merge(S, r.bundle); save(S);
     pendingOwner = rep.needsOwner ? r.bundle : null;

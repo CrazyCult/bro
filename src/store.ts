@@ -21,7 +21,7 @@ export function onlyTrackedParty(b: Bundle, partiId: string | null, nom: string)
   if (!partiId || !b.party || b.party.id === partiId) return null;
   const autre = b.party.name;
   b.party = null;
-  return `Page du parti « ${autre} » ignorée : le site suit ${nom}.`;
+  return `Page du parti « ${autre} » ignorée : ce n’est pas ${nom}.`;
 }
 
 /**

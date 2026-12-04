@@ -31,7 +31,7 @@ python3 tests/e2e.py   # Playwright : favori sur un faux site du jeu → import 
 - TypeScript strict, sans framework, rendu par chaînes HTML échappées (`esc`). esbuild IIFE.
 - Stockage local (`src/store.ts`, localStorage) — à remplacer par l'API serveur en phase 2 sans changer `merge()`.
 - `src/catalog.ts` est une copie du catalogue du simulateur BRO (recettes) : ne pas le modifier ici sans le noter.
-- Parti suivi : `src/config.ts` (`PARTI_SUIVI`). En test sur Unione Milan ; au lancement de BRO, changer l'adresse. Le favori et l'import écartent la page de tout autre parti.
+- Parti suivi : `src/config.ts` (`PARTI_SUIVI`). En test sur un vrai parti (parties/cmv2nywyp04pyrohdl00ylgrk) ; au lancement de BRO, changer l'adresse. Le favori et l'import écartent la page de tout autre parti.
 - Routage par hash simple : `#membres`, `#presence`, `#production`, `#importer` (pas de `#/chemin`).
 - Pas de `alert`/`confirm`/`prompt` (bloqués dans l'aperçu Claude) : messages et confirmations dans la page.
 
