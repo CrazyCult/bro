@@ -39,3 +39,4 @@ th.sorted { color:var(--ac2); } td { padding:7px 8px; border-bottom:1px solid rg
 .ask { margin-top:10px; padding:10px; border:1px solid var(--ac); border-radius:10px; }
 details summary { cursor:pointer; color:var(--ac2); margin:8px 0; }
 .tag.warn { border-color:var(--mid); color:var(--mid); } .rank { font-style:italic; color:#c9d3e6; }
+input.wide { flex:1; min-width:260px; }

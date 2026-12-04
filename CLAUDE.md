@@ -36,7 +36,7 @@ python3 tests/e2e.py   # Playwright : favori sur un faux site du jeu → envoi d
 - TypeScript strict, sans framework, rendu par chaînes HTML échappées (`esc`). esbuild IIFE.
 - Stockage local (`src/store.ts`, localStorage) — à remplacer par l'API serveur en phase 2 sans changer `merge()`.
 - `src/catalog.ts` est une copie du catalogue du simulateur BRO (recettes) : ne pas le modifier ici sans le noter.
-- Parti suivi : `src/config.ts` (`PARTI_SUIVI`). En test sur un vrai parti (parties/cmv2nywyp04pyrohdl00ylgrk) ; au lancement de BRO, changer l'adresse. Le favori et l'import écartent la page de tout autre parti.
+- Parti suivi : lien collé sur la page Importer (localStorage `broSite.parti`), transmis au favori dans `bro:ready` ; par défaut `src/config.ts` (`PARTI_SUIVI`, en test sur parties/cmv2nywyp04pyrohdl00ylgrk). Changer de parti efface les données de l'ancien. Le favori et l'import écartent la page de tout autre parti.
 - Relevé : `src/harvest.ts` (pur, testé avec un faux jeu) ; le favori fournit `get` et affiche l'avancement, aussi envoyé au site (`bro:progress`).
 - Envoi direct favori → site : `#recevoir` (src/main.ts) n'accepte que les messages de parlamentum.org venant de la fenêtre qui l'a ouvert ; adresse du site figée au build (`BRO_SITE_URL` / `VERCEL_PROJECT_PRODUCTION_URL`).
 - Routage par hash simple : `#membres`, `#presence`, `#production`, `#importer` (pas de `#/chemin`).

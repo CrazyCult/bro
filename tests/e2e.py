@@ -4,8 +4,8 @@ DIST = pathlib.Path(__file__).resolve().parent.parent / 'dist'
 CHROME = os.environ.get('CHROME') or next((c for c in ['/usr/bin/google-chrome', r'C:\Program Files\Google\Chrome\Application\chrome.exe'] if os.path.exists(c)), None)
 TMP = pathlib.Path(tempfile.gettempdir())
 import re
-# Le favori ne garde que le parti suivi (src/config.ts) : le faux parti prend son identifiant (le reste est fictif).
-PID = (re.search(r"adresse: '[^']*?(c[a-z0-9]{20,32})'", (DIST.parent/'src'/'config.ts').read_text(encoding='utf-8')) or [None, 'cpartytest00000000000000000'])[1]
+# Parti fictif : son lien est collé sur la page Importer du site, le favori doit relever celui-là.
+PID = 'cpartyessai0000000000000000'
 BM = (DIST / 'import-bro.js').read_text(encoding='utf-8')
 GAME = 'https://www.parlamentum.org'
 party = {"id":"%PID%","name":"Parti Essai","abbr":"ESS","avatarUrl":"","description":"Test","membershipMode":"OPEN","stateName":"Republik Indonesia","hqRegionName":"Bali","skipPresidential":False,"leaderId":"cplayeraaaaaaaaaaaaaaaaaaa","candidate":None,"createdAt":"2026-11-01T00:00:00Z","abbrNextChangeAt":None,"seats":1,"myRole":None,"myApplicationPending":False,
@@ -46,6 +46,13 @@ try:
         return r.fulfill(status=200, content_type='text/html', body=GAME_HTML)
     ctx.route(GAME + '/**', route)
 
+    # 0) Une seule fois : coller le lien du parti sur le site.
+    s0 = ctx.new_page(); s0.goto(SITE + '/#importer'); s0.wait_for_timeout(200)
+    s0.fill('#parti', 'https://parlamentum.org/parties/nimporte'); s0.click('[data-act=parti]'); s0.wait_for_timeout(100)
+    assert 'pas un lien' in s0.inner_text('main'), 'lien invalide refusé'
+    s0.fill('#parti', 'https://parlamentum.org/parties/' + PID); s0.click('[data-act=parti]'); s0.wait_for_timeout(100)
+    assert 'Enregistré' in s0.inner_text('main'); s0.close()
+
     # 1) Un clic sur le favori : le site s'ouvre, le relevé tourne en arrière-plan, le site reçoit tout.
     g = ctx.new_page(); g.goto(GAME + '/dashboard'); g.wait_for_timeout(300)
     with ctx.expect_page() as pop:
@@ -61,6 +68,7 @@ try:
     raw = s.evaluate("localStorage.getItem('broSite.v1')") or ''
     for bad in BAD: assert bad not in raw, bad
     mine = [x for x in seen if x[1] != '/api/me']
+    assert ('GET', '/api/parties/' + PID) in seen, 'le parti relevé est celui collé sur le site'
     assert all(m == 'GET' for m, _ in seen), 'lecture seule'
     print('REQUÊTES DU RELEVÉ:', len(mine))
     s.goto(SITE + '/#membres'); s.wait_for_timeout(300)
@@ -70,10 +78,18 @@ try:
     s.goto(SITE + '/#importer'); s.wait_for_timeout(300)
     t = s.inner_text('main'); print('COUVERTURE:', 'Profils connus : 2/2' in t); assert 'Profils connus : 2/2' in t
 
-    # 2) Secours : fenêtre bloquée → le favori relève quand même et affiche un code à coller.
+    # 2) Secours : fenêtre bloquée → message clair ; le favori relève le parti du joueur (ici, pas de parti réglé
+    #    dans ce faux jeu) puis affiche un code à coller.
     g2 = ctx.new_page(); g2.goto(GAME + '/dashboard'); g2.wait_for_timeout(300)
+    g2.evaluate('window.open = () => null'); g2.evaluate(BM); g2.wait_for_timeout(300)
+    assert 'bloqué' in g2.evaluate("document.querySelector('div').shadowRoot.getElementById('m').textContent")
+    # le parti réglé par défaut (src/config.ts) n'existe pas dans le faux jeu : on le sert pour ce test
+    API['/api/parties/' + __import__('re').search(r"parties/(c[a-z0-9]+)", (DIST.parent/'src'/'config.ts').read_text(encoding='utf-8')).group(1)] = party
+    g2.close(); g2 = ctx.new_page(); g2.goto(GAME + '/dashboard'); g2.wait_for_timeout(300)
     g2.evaluate('window.open = () => null'); g2.evaluate(BM)
-    g2.wait_for_function("!!document.querySelector('div').shadowRoot.querySelector('textarea')", timeout=40000)
+    g2.wait_for_function("!!document.querySelector('div').shadowRoot.querySelector('textarea') || /illisible|Aucun/.test(document.querySelector('div').shadowRoot.textContent)", timeout=40000)
+    g2.evaluate("document.querySelector('div').shadowRoot.getElementById('send') && document.querySelector('div').shadowRoot.getElementById('send').click()"); g2.wait_for_timeout(300)
+    g2.wait_for_function("!!document.querySelector('div').shadowRoot.querySelector('textarea')", timeout=10000)
     code = g2.evaluate("document.querySelector('div').shadowRoot.querySelector('textarea').value")
     assert code.startswith('BRO1:'), code[:40]
     dec = base64.b64decode(code[5:]).decode()

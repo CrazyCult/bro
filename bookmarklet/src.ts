@@ -96,13 +96,13 @@ if (!/parlamentum\./.test(location.hostname)) {
   }
 
   // ——— Lien avec le site ———
-  let win: Window | null = null, ready = false;
+  let win: Window | null = null, ready = false, siteAnswered = false, sitePartyId: string | null = null;
   let lastProgress: Progress | null = null, pending: Bundle | null = null;
   const post = (m: unknown) => { try { win?.postMessage(m, SITE.origin); } catch { /* fenêtre fermée */ } };
   addEventListener('message', (e: MessageEvent) => {
     if (e.origin !== SITE.origin || !win || e.source !== win) return;
     const d = e.data as { type?: string; ok?: boolean; text?: string };
-    if (d?.type === 'bro:ready') { ready = true; if (lastProgress) post({ type: 'bro:progress', ...lastProgress }); if (pending) post({ type: 'bro:bundle', bundle: pending }); }
+    if (d?.type === 'bro:ready') { ready = true; sitePartyId = typeof (d as { partyId?: unknown }).partyId === 'string' ? (d as { partyId: string }).partyId : null; siteAnswered = true; if (lastProgress) post({ type: 'bro:progress', ...lastProgress }); if (pending) post({ type: 'bro:bundle', bundle: pending }); }
     else if (d?.type === 'bro:done') { pending = null; msg = d.ok ? '<b style="color:#5ee08a">Envoyé au site BRO.</b>' : `Refusé par le site : ${esc(String(d.text ?? ''))}`; paint(); }
   });
   const openSite = () => { win = window.open(SITE.href.replace(/#.*$/, '') + '#recevoir', 'bro-site'); ready = false; return win; };
@@ -120,9 +120,13 @@ if (!/parlamentum\./.test(location.hostname)) {
   w.__broImport = { show: () => { host.style.display = ''; paint(); } };
   paint();
   // Le site s'ouvre tout de suite (le clic sur le favori l'autorise) et affiche l'avancement en direct.
-  openSite();
-  harvest({
-    get, partyId: PARTI_ID, market: true, shouldStop: () => stop,
+  if (!openSite()) msg = 'Le navigateur a bloqué l’ouverture du site BRO : autorise les fenêtres pour parlamentum.org (icône dans la barre d’adresse), puis reclique le favori. Je relève quand même le parti réglé par défaut.';
+  // Le parti à relever vient du site (lien collé sur sa page Importer) ; sinon celui du réglage, sinon le tien.
+  (async () => {
+    line = 'Ouverture du site BRO…'; paint();
+    for (let i = 0; i < 24 && win && !siteAnswered; i++) await sleep(250);
+    return harvest({
+    get, partyId: sitePartyId ?? PARTI_ID, market: true, shouldStop: () => stop,
     onProgress: (p) => {
       lastProgress = p;
       pct = p.total ? Math.round((100 * p.done) / p.total) : 0;
@@ -130,7 +134,8 @@ if (!/parlamentum\./.test(location.hostname)) {
       if (ready) post({ type: 'bro:progress', ...p });
       paint();
     },
-  }).then((r) => {
+  });
+  })().then((r) => {
     result = r.bundle;
     if (r.ok) {
       state = 'done'; pct = 100;

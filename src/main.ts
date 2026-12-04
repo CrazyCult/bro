@@ -2,7 +2,7 @@
 import { activity, companiesOf, contributions, countryOf, coverage, overview, presence, producerMap, productIcon, productLabel, skillsOf, type Activity } from './analysis';
 import { decodeBundle, validateBundle } from './codec';
 import { demoStore } from './demo';
-import { PARTI_ID, PARTI_SUIVI, nomParti } from './config';
+import { PARTI_SUIVI, idDepuisAdresse, nomParti } from './config';
 import { load, merge, onlyTrackedParty, save } from './store';
 import type { Bundle, Store } from './types';
 
@@ -10,6 +10,11 @@ declare const __BOOKMARKLET__: string;
 declare const __CONSOLE_SCRIPT__: string;
 
 let S: Store = load();
+// Parti suivi : le lien collé sur la page Importer (gardé dans ce navigateur), sinon celui de src/config.ts.
+const PARTI_KEY = 'broSite.parti';
+let partiAdresse = (() => { try { return localStorage.getItem(PARTI_KEY) ?? PARTI_SUIVI.adresse; } catch { return PARTI_SUIVI.adresse; } })();
+const partiId = () => idDepuisAdresse(partiAdresse);
+let partiMsg = '';
 const now = () => Date.now();
 const app = document.getElementById('app')!;
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -46,7 +51,7 @@ function render() {
   bind();
 }
 
-const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page du parti${PARTI_SUIVI.nom ? ` ${esc(PARTI_SUIVI.nom)}` : ''} depuis le jeu, ou essaie le site avec des données fictives.</p>
+const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>${partiId() ? 'Clique le favori « Import BRO » sur parlamentum.org pour relever le parti' : 'Colle le lien du parti sur la page Importer, puis clique le favori sur parlamentum.org'}, ou essaie le site avec des données fictives.</p>
   <div class="row"><a class="btn" href="#importer">Importer</a><button class="btn ghost" data-act="demo">Charger la démo</button></div></section>`;
 
 function viewOverview(): string {
@@ -138,13 +143,17 @@ function viewProduction(): string {
 /** « la page du parti X » (lien vers le jeu) ; sans nom réel connu (démo, rien importé) : « la page du parti ». */
 const partyLink = () => {
   const nom = S.demo ? null : S.party?.name ?? (PARTI_SUIVI.nom || null);
-  const lien = (t: string) => (PARTI_SUIVI.adresse && PARTI_ID ? `<a href="${esc(PARTI_SUIVI.adresse)}" target="_blank" rel="noopener noreferrer">${t}</a>` : t);
+  const lien = (t: string) => (partiId() ? `<a href="${esc(partiAdresse)}" target="_blank" rel="noopener noreferrer">${t}</a>` : t);
   return nom ? `la page du parti ${lien(`<b>${esc(nom)}</b>`)}` : `la ${lien('page du parti')}`;
 };
 
 function viewImport(): string {
   const owners = S.party?.members ?? [];
-  return `<section class="card"><h2>Importer depuis le jeu</h2>
+  return `<section class="card"><h2>Parti à suivre</h2>
+    <p class="muted">Colle le lien de la page du parti dans le jeu (une seule fois). Le favori relèvera ce parti-là.</p>
+    <div class="row"><input id="parti" class="wide" placeholder="https://parlamentum.org/parties/…" value="${esc(partiAdresse)}"><button class="btn" data-act="parti">Enregistrer</button></div>
+    ${partiMsg ? `<p class="msg">${partiMsg}</p>` : ''}</section>
+  <section class="card"><h2>Importer depuis le jeu</h2>
     <ol class="steps"><li><b>Installe le favori</b> : glisse ce bouton dans ta barre de favoris → <a class="btn bm" href="${esc(__BOOKMARKLET__)}" title="Glisse-moi dans tes favoris">⁂ Import BRO</a> <span id="bmhint" class="muted" hidden>Ne clique pas ici : glisse-le dans ta barre de favoris, puis clique-le sur parlamentum.org.</span></li>
       <li>Sur <b>parlamentum.org</b>, connecté, clique le favori. C’est tout : il lit tranquillement ${partyLink()} puis le profil et les usines de chaque membre (une page toutes les 1,5 s, environ 1 min 30 pour 30 membres), et ce site s’ouvre pour tout recevoir. Tu peux continuer à jouer pendant ce temps.</li></ol>
     <details><summary>Le favori ne marche pas ? Version console</summary><p class="muted">F12 → Console, colle ce texte, Entrée, puis suis les mêmes étapes.</p><textarea readonly class="code">${esc(__CONSOLE_SCRIPT__)}</textarea></details>
@@ -161,7 +170,7 @@ function coverageCard(): string {
   if (!S.party) return '';
   const c = coverage(S);
   return `<section class="card"><h2>Profils connus : ${c.known}/${c.total}</h2>
-    <p class="muted">${c.withCompanies} membre(s) avec toutes leurs usines connues. Pour compléter, ouvre dans le jeu le profil des membres suivants (le favori ouvert).</p>
+    <p class="muted">${c.withCompanies} membre(s) avec toutes leurs usines connues. Pour compléter, reclique le favori sur parlamentum.org.</p>
     ${c.missing.length ? `<p>${c.missing.map((m) => `<span class="tag">${esc(m.name)}</span>`).join(' ')}</p>` : '<p class="okm">✔ Tous les profils sont importés.</p>'}</section>`;
 }
 
@@ -179,7 +188,7 @@ function bind() {
 
 /** Fusionne un envoi déjà validé (code collé ou envoi direct). Renvoie le motif du refus, ou null. */
 function applyBundle(b: Bundle, prefix: string): string | null {
-  const ecarte = onlyTrackedParty(b, PARTI_ID, nomParti(S.party?.name));
+  const ecarte = onlyTrackedParty(b, partiId(), nomParti(S.party?.name));
   if (ecarte && !b.profiles.length && !b.listings.length && !b.companies && !b.playerCompanies?.length && !b.stats?.length) {
     importMsg = `<span class="err">${esc(ecarte)}</span>`; return ecarte;
   }
@@ -190,6 +199,16 @@ function applyBundle(b: Bundle, prefix: string): string | null {
 }
 
 function act(a: string) {
+  if (a === 'parti') {
+    const v = app.querySelector<HTMLInputElement>('#parti')!.value.trim(), id = idDepuisAdresse(v);
+    if (!id || !/^https:\/\/(www\.)?parlamentum\.org\//.test(v)) { partiMsg = '<span class="err">Ce n’est pas un lien de parti du jeu (https://parlamentum.org/parties/…).</span>'; render(); return; }
+    const change = id !== partiId();
+    partiAdresse = v; try { localStorage.setItem(PARTI_KEY, v); } catch { /* ignorer */ }
+    // Nouveau parti : on efface les données de l'ancien (sinon ses membres resteraient mélangés).
+    if (change && S.party && S.party.id !== id) { try { localStorage.removeItem('broSite.v1'); } catch { /* ignorer */ } S = load(); importMsg = ''; }
+    partiMsg = `<span class="okm">✔ Enregistré.${change ? ' Clique maintenant le favori sur parlamentum.org.' : ''}</span>`;
+    render(); return;
+  }
   if (a === 'demo') { S = demoStore(now()); save(S); resetArmed = false; if (location.hash) location.hash = ''; render(); }
   else if (a === 'reset') {
     if (!resetArmed) { resetArmed = true; render(); return; }
@@ -232,7 +251,8 @@ if (location.hash === '#recevoir' && window.opener) {
     if (location.hash === (pendingOwner || !ok ? '#importer' : '')) render();
     else location.hash = pendingOwner || !ok ? '#importer' : '';
   });
-  opener.postMessage({ type: 'bro:ready' }, '*'); // ne contient rien : signale seulement que la page écoute
+  // Signale que la page écoute, avec le parti à relever (un identifiant public, pas de donnée privée) ; au jeu seulement.
+  for (const o of ['https://parlamentum.org', 'https://www.parlamentum.org']) opener.postMessage({ type: 'bro:ready', partyId: partiId() }, o);
 }
 
 addEventListener('hashchange', render);
