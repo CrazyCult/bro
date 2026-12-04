@@ -78,6 +78,29 @@ try:
     s.goto(SITE + '/#importer'); s.wait_for_timeout(300)
     t = s.inner_text('main'); print('COUVERTURE:', 'Profils connus : 2/2' in t); assert 'Profils connus : 2/2' in t
 
+    # 1 bis) Onglet du site déjà ouvert : un 2e clic doit recharger la page (sinon elle ne répond pas).
+    g.evaluate(BM)  # panneau déjà là : ré-affiche seulement
+    g.close(); g = ctx.new_page(); g.goto(GAME + '/dashboard'); g.wait_for_timeout(300)
+    s.evaluate("localStorage.removeItem('broSite.v1')")
+    g.evaluate(BM)
+    g.wait_for_function("/Envoyé/.test(document.querySelector('div').shadowRoot.getElementById('m').textContent)", timeout=40000)
+    print('2E CLIC, ONGLET RÉUTILISÉ: OK')
+
+    # 1 ter) Lien entre onglets coupé (le site ne répond jamais) : envoi par l'adresse, le site demande de valider.
+    #        Sans réponse du site, le favori relève le parti réglé par défaut : le faux jeu le sert aussi.
+    API['/api/parties/' + __import__('re').search(r"parties/(c[a-z0-9]+)", (DIST.parent/'src'/'config.ts').read_text(encoding='utf-8')).group(1)] = party
+    g3 = ctx.new_page(); g3.goto(GAME + '/dashboard'); g3.wait_for_timeout(300)
+    g3.evaluate("""(() => { const o = window.open; window.open = (u, n) => { const w = o.call(window, u, 'autre'); return new Proxy(w, {
+        get: (t, k) => { const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; }, set: (t, k, v) => { t[k] = v; return true; } }); }; })()""")
+    with ctx.expect_page() as pop3:
+        g3.evaluate(BM)
+    s3 = pop3.value
+    g3.wait_for_function("/adresse/.test(document.querySelector('div').shadowRoot.getElementById('m').textContent)", timeout=60000)
+    s3.wait_for_selector('[data-act=viaurl]', timeout=10000)
+    assert 'import=' not in s3.url, 'les données ne restent pas dans l’adresse'
+    s3.click('[data-act=viaurl]'); s3.wait_for_timeout(300)
+    print('PAR L’ADRESSE:', s3.inner_text('.msg')[:120]); assert 'Reçu du jeu' in s3.inner_text('.msg')
+
     # 2) Secours : fenêtre bloquée → message clair ; le favori relève le parti du joueur (ici, pas de parti réglé
     #    dans ce faux jeu) puis affiche un code à coller.
     g2 = ctx.new_page(); g2.goto(GAME + '/dashboard'); g2.wait_for_timeout(300)

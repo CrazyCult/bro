@@ -1,6 +1,6 @@
 {
   "name": "bro-site",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "Site du parti BRO (Parlamentum) : membres, usines, apports, présence.",
   "scripts": {

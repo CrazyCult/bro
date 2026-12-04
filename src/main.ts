@@ -149,7 +149,7 @@ const partyLink = () => {
 
 function viewImport(): string {
   const owners = S.party?.members ?? [];
-  return `<section class="card"><h2>Parti à suivre</h2>
+  return `${viaUrlCard()}<section class="card"><h2>Parti à suivre</h2>
     <p class="muted">Colle le lien de la page du parti dans le jeu (une seule fois). Le favori relèvera ce parti-là.</p>
     <div class="row"><input id="parti" class="wide" placeholder="https://parlamentum.org/parties/…" value="${esc(partiAdresse)}"><button class="btn" data-act="parti">Enregistrer</button></div>
     ${partiMsg ? `<p class="msg">${partiMsg}</p>` : ''}</section>
@@ -199,6 +199,8 @@ function applyBundle(b: Bundle, prefix: string): string | null {
 }
 
 function act(a: string) {
+  if (a === 'viaurl' && viaUrl) { applyBundle(viaUrl, 'Reçu du jeu : '); viaUrl = null; render(); return; }
+  if (a === 'viaurl-no') { viaUrl = null; render(); return; }
   if (a === 'parti') {
     const v = app.querySelector<HTMLInputElement>('#parti')!.value.trim(), id = idDepuisAdresse(v);
     if (!id || !/^https:\/\/(www\.)?parlamentum\.org\//.test(v)) { partiMsg = '<span class="err">Ce n’est pas un lien de parti du jeu (https://parlamentum.org/parties/…).</span>'; render(); return; }
@@ -228,7 +230,10 @@ function act(a: string) {
 }
 
 // Réception directe depuis le favori : fenêtre ouverte par parlamentum.org, origine et source vérifiées.
-const GAME_ORIGIN = /^https:\/\/(www\.)?parlamentum\.org$/;
+const GAME_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*parlamentum\.org$/;
+if (location.hash === '#recevoir' && !window.opener) {
+  importMsg = '<span class="msg">⏳ En attente du jeu… Si rien n’arrive, le favori enverra les données par l’adresse de cet onglet.</span>';
+}
 if (location.hash === '#recevoir' && window.opener) {
   const opener = window.opener as Window;
   addEventListener('message', (e: MessageEvent) => {
@@ -252,8 +257,22 @@ if (location.hash === '#recevoir' && window.opener) {
     else location.hash = pendingOwner || !ok ? '#importer' : '';
   });
   // Signale que la page écoute, avec le parti à relever (un identifiant public, pas de donnée privée) ; au jeu seulement.
-  for (const o of ['https://parlamentum.org', 'https://www.parlamentum.org']) opener.postMessage({ type: 'bro:ready', partyId: partiId() }, o);
+  // Signal « prêt » + identifiant du parti à relever (identifiant public du jeu, rien de privé), quelle que soit l'adresse du jeu.
+  opener.postMessage({ type: 'bro:ready', partyId: partiId() }, '*');
 }
+
+// Secours par l'adresse : #import=BRO1:… (le favori n'a pas pu parler à cet onglet). Rien n'est importé sans clic.
+let viaUrl: Bundle | null = null;
+if (location.hash.startsWith('#import=')) {
+  let code = '';
+  try { code = decodeURIComponent(location.hash.slice('#import='.length)); } catch { /* adresse abîmée */ }
+  const r = decodeBundle(code);
+  history.replaceState(null, '', location.pathname + '#importer'); // l'adresse ne garde pas les données
+  if (r.ok) viaUrl = r.bundle; else importMsg = `<span class="err">${esc(r.error)}</span>`;
+}
+const viaUrlCard = () => !viaUrl ? '' : `<section class="card ask"><h2>Données reçues du jeu</h2>
+  <p>${viaUrl.party ? `Parti <b>${esc(viaUrl.party.name)}</b> (${viaUrl.party.members.length} membres), ` : ''}${viaUrl.profiles.length} profil(s), usines de ${viaUrl.playerCompanies?.length ?? 0} joueur(s).</p>
+  <div class="row"><button class="btn" data-act="viaurl">Importer</button><button class="btn ghost" data-act="viaurl-no">Ignorer</button></div></section>`;
 
 addEventListener('hashchange', render);
 render();

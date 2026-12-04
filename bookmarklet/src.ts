@@ -105,9 +105,22 @@ if (!/parlamentum\./.test(location.hostname)) {
     if (d?.type === 'bro:ready') { ready = true; sitePartyId = typeof (d as { partyId?: unknown }).partyId === 'string' ? (d as { partyId: string }).partyId : null; siteAnswered = true; if (lastProgress) post({ type: 'bro:progress', ...lastProgress }); if (pending) post({ type: 'bro:bundle', bundle: pending }); }
     else if (d?.type === 'bro:done') { pending = null; msg = d.ok ? '<b style="color:#5ee08a">Envoyé au site BRO.</b>' : `Refusé par le site : ${esc(String(d.text ?? ''))}`; paint(); }
   });
-  const openSite = () => { win = window.open(SITE.href.replace(/#.*$/, '') + '#recevoir', 'bro-site'); ready = false; return win; };
+  // `?r=` unique : force un vrai chargement même si l'onglet « bro-site » est déjà ouvert (sinon seul le # changerait
+  // et la page ne se signalerait jamais).
+  const siteUrl = (hash: string) => `${SITE.origin}${SITE.pathname}?r=${Date.now()}#${hash}`;
+  const openSite = () => { win = window.open(siteUrl('recevoir'), 'bro-site'); ready = false; siteAnswered = false; return win; };
   /** Secours : le code à coller à la main sur le site, page Importer. */
-  const fallback = (b: Bundle, why: string) => { msg = `${why} Copie ce code et colle-le sur le site, page Importer :<textarea readonly>${encodeBundle(b)}</textarea>`; paint(); };
+  /** Secours : si l'onglet du site est encore là, on lui passe les données par son adresse (il demande de valider) ;
+   *  sinon, le code à coller à la main. */
+  const fallback = (b: Bundle, why: string) => {
+    const code = encodeBundle(b);
+    let viaUrl = false;
+    try { if (win && !win.closed) { win.location.href = siteUrl('import=' + encodeURIComponent(code)); viaUrl = true; } } catch { /* lien coupé */ }
+    msg = viaUrl
+      ? `${why} Je l’ai envoyé par l’adresse : va dans l’onglet du site BRO et clique <b>Importer</b>.<details><summary><small>Sinon, le code à coller</small></summary><textarea readonly>${code}</textarea></details>`
+      : `${why} Copie ce code et colle-le sur le site, page Importer :<textarea readonly>${code}</textarea>`;
+    paint();
+  };
 
   function send(b: Bundle, fromClick: boolean) {
     if (fromClick || !win || win.closed) { if (!openSite()) { fallback(b, 'Fenêtre bloquée.'); return; } }
