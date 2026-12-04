@@ -1,0 +1,183 @@
+// Site BRO — interface. Pages : Vue d'ensemble, Membres, Présence, Production & apports, Importer.
+import { activity, contributions, countryOf, overview, presence, producerMap, productIcon, productLabel, type Activity } from './analysis';
+import { decodeBundle } from './codec';
+import { demoStore } from './demo';
+import { load, merge, save } from './store';
+import type { Bundle, Store } from './types';
+
+declare const __BOOKMARKLET__: string;
+declare const __CONSOLE_SCRIPT__: string;
+
+let S: Store = load();
+const now = () => Date.now();
+const app = document.getElementById('app')!;
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+const df = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? df.format(Date.parse(iso)) : '—');
+const ago = (iso: string | null) => {
+  if (!iso) return '—';
+  const m = Math.max(0, (now() - Date.parse(iso)) / 60000);
+  return m < 60 ? `${Math.round(m)} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} j`;
+};
+const ACT: Record<Activity, [string, string]> = { jour: ['Actif 24 h', 'good'], semaine: ['Cette semaine', 'mid'], inactif: ['Inactif', 'bad'], inconnu: ['?', 'mut'] };
+const ROLE: Record<string, string> = { LEADER: 'Chef', OFFICER: 'Officier', MEMBER: 'Membre' };
+const role = (r: string) => ROLE[r] ?? r.charAt(0) + r.slice(1).toLowerCase();
+
+const PAGES = [['', 'Vue d’ensemble'], ['membres', 'Membres'], ['presence', 'Présence'], ['production', 'Production & apports'], ['importer', 'Importer']] as const;
+type Page = (typeof PAGES)[number][0];
+const page = (): Page => { const h = location.hash.replace(/^#\/?/, '') as Page; return PAGES.some(([p]) => p === h) ? h : ''; };
+
+let memberQuery = '', memberSort: { k: string; dir: 1 | -1 } = { k: 'lastSeen', dir: -1 }, memberAct: Activity | 'tous' = 'tous';
+let importMsg = '', pendingOwner: Bundle | null = null, resetArmed = false;
+
+function render() {
+  const p = page();
+  const party = S.party;
+  app.innerHTML = `
+  <header><div class="brand"><span class="mark">⁂</span><div><b>BRO</b><small>Bretagne Réunie et Ouverte</small></div></div>
+    <nav>${PAGES.map(([id, l]) => `<a href="#${id}" class="${p === id ? 'on' : ''}">${l}</a>`).join('')}</nav></header>
+  ${S.demo ? '<div class="banner">Données de <b>démonstration fictives</b>. Va dans <a href="#importer">Importer</a> pour charger ton vrai parti.</div>' : ''}
+  <main>${!party && p !== 'importer' ? empty() : p === '' ? viewOverview() : p === 'membres' ? viewMembers() : p === 'presence' ? viewPresence() : p === 'production' ? viewProduction() : viewImport()}</main>
+  <footer>Prototype · données du jeu importées par les membres, filtrées par liste blanche · rien n'est lu automatiquement dans le jeu.</footer>`;
+  bind();
+}
+
+const empty = () => `<section class="card hero"><h1>Aucun parti chargé</h1><p>Importe la page de ton parti depuis le jeu, ou essaie le site avec des données fictives.</p>
+  <div class="row"><a class="btn" href="#importer">Importer</a><button class="btn ghost" data-act="demo">Charger la démo</button></div></section>`;
+
+function viewOverview(): string {
+  const party = S.party!, o = overview(S, now());
+  const leader = party.members.find((m) => m.id === party.leaderId);
+  const c = contributions(S);
+  const kpi = (k: string, v: string, s = '') => `<div class="kpi"><span>${k}</span><b>${v}</b><small>${s}</small></div>`;
+  return `<section class="card hero"><h1>${esc(party.name)} <span class="abbr">${esc(party.abbr)}</span></h1>
+    <p>${esc(party.description)}</p>
+    <p class="meta">${esc(party.stateName ?? '')}${party.hqRegionName ? ` · siège : ${esc(party.hqRegionName)}` : ''}${leader ? ` · chef : <b>${esc(leader.name)}</b>` : ''} · ${party.seats} siège(s)</p></section>
+  <section class="kpis">
+    ${kpi('Membres', String(o.members), `niveau moyen ${nf.format(o.avgLevel)}`)}
+    ${kpi('Actifs 24 h', String(o.activeDay), `${o.activeWeek} cette semaine`)}
+    ${kpi('Inactifs', String(o.inactive), 'plus de 7 jours')}
+    ${kpi('Citoyens', String(o.citizens), `${o.foreigners} étranger(s)`)}
+    ${kpi('Fiches partagées', `${o.shared}/${o.members}`, `${o.profiles} profil(s) connus`)}
+    ${kpi('Entreprises', String(o.companies), `${o.producers} produit(s) couverts`)}
+  </section>
+  <section class="grid2">
+    <div class="card"><h2>À faire pour le parti</h2>${c.gaps.length ? `<ul class="list">${c.gaps.slice(0, 4).map((g) => `<li>${productIcon(g.input)} <b>${productLabel(g.input)}</b> manque : personne ne le produit, alors que ${esc(g.neededBy.join(', '))} en a besoin.</li>`).join('')}</ul>` : '<p class="muted">Aucun trou détecté dans la chaîne connue.</p>'}
+      ${c.trades.length ? `<p>${c.trades.length} échange(s) possible(s) entre membres. <a href="#production">Voir</a></p>` : ''}
+      ${o.shared < o.members ? `<p class="muted">${o.members - o.shared} membre(s) n'ont pas encore partagé leur fiche : plus il y en a, plus l'analyse est juste.</p>` : ''}</div>
+    <div class="card"><h2>Rôles</h2><ul class="list">${o.roles.map(([r, n]) => `<li>${esc(role(r))} <b>${n}</b></li>`).join('')}</ul>
+      ${S.listings ? `<p class="muted">Marché importé le ${when(S.listings.at)}.</p>` : ''}</div>
+  </section>`;
+}
+
+function viewMembers(): string {
+  const q = memberQuery.trim().toLowerCase();
+  type Row = { id: string; name: string; role: string; level: number; act: Activity; lastSeen: number; citizen: boolean; region: string; eco: number; str: number; edu: number; companies: number; shared: boolean; products: string };
+  const prod = producerMap(S);
+  const byMember = new Map<string, Set<string>>();
+  for (const [k, l] of prod) for (const p of l) (byMember.get(p.memberId) ?? byMember.set(p.memberId, new Set()).get(p.memberId)!).add(k);
+  let rows: Row[] = S.party!.members.map((m) => {
+    const p = S.profiles[m.id];
+    return {
+      id: m.id, name: m.name, role: m.role, level: m.level, act: activity(m.lastSeenAt, now()), lastSeen: m.lastSeenAt ? Date.parse(m.lastSeenAt) : 0, citizen: m.citizen,
+      region: p?.region?.name ?? '', eco: p?.economySkill ?? -1, str: p?.strength ?? -1, edu: p?.education ?? -1,
+      companies: S.companies[m.id]?.list.length ?? p?.companyCount ?? -1, shared: !!S.shared[m.id],
+      products: [...(byMember.get(m.id) ?? [])].map((k) => `<span title="${productLabel(k)}">${productIcon(k)}</span>`).join(' '),
+    };
+  });
+  if (q) rows = rows.filter((r) => `${r.name} ${r.region} ${role(r.role)}`.toLowerCase().includes(q));
+  if (memberAct !== 'tous') rows = rows.filter((r) => r.act === memberAct);
+  const k = memberSort.k as keyof Row;
+  rows.sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * memberSort.dir);
+  const th = (key: string, l: string) => `<th data-sort="${key}" class="${memberSort.k === key ? 'sorted' : ''}">${l}${memberSort.k === key ? (memberSort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  const val = (n: number) => (n < 0 ? '<span class="muted">—</span>' : String(n));
+  return `<section class="card"><div class="row between"><h2>Membres (${rows.length})</h2>
+    <div class="row"><input id="mq" placeholder="Nom, région, rôle…" value="${esc(memberQuery)}">
+    <select id="ma">${(['tous', 'jour', 'semaine', 'inactif'] as const).map((a) => `<option value="${a}" ${memberAct === a ? 'selected' : ''}>${a === 'tous' ? 'Toute activité' : ACT[a][0]}</option>`).join('')}</select></div></div>
+    <div class="scroll"><table><thead><tr>${th('name', 'Membre')}${th('role', 'Rôle')}${th('level', 'Niv.')}${th('lastSeen', 'Vu il y a')}${th('region', 'Région actuelle')}${th('eco', 'Éco')}${th('str', 'Force')}${th('edu', 'Édu')}${th('companies', 'Entr.')}<th>Produit</th>${th('shared', 'Fiche')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.citizen ? '' : ' <span class="tag">étranger</span>'}</td><td>${esc(role(r.role))}</td><td>${r.level}</td>
+      <td><span class="dot ${ACT[r.act][1]}"></span>${r.lastSeen ? ago(new Date(r.lastSeen).toISOString()) : '—'}</td><td>${esc(r.region) || '<span class="muted">—</span>'}</td>
+      <td>${val(r.eco)}</td><td>${val(r.str)}</td><td>${val(r.edu)}</td><td>${val(r.companies)}</td><td>${r.products || '<span class="muted">—</span>'}</td><td>${r.shared ? '✔' : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted">« — » : profil pas encore importé. Région, compétences et entreprises viennent du profil de chaque membre.</p></section>`;
+}
+
+function viewPresence(): string {
+  const groups = presence(S);
+  const known = groups.reduce((a, g) => a + g.rows.length, 0), total = S.party!.members.length;
+  const st = { 'chez lui': ['chez lui', 'good'], visite: ['en visite', 'mid'], 'étranger': ['à l’étranger', 'bad'] } as const;
+  return `<section class="card"><h2>Où sont les membres</h2>
+    <p class="muted">${known} membre(s) sur ${total} localisés, d'après leur profil importé. « En visite » : hors de sa région de citoyenneté ; « à l’étranger » : hors de son pays.</p>
+    <div class="regions">${groups.map((g) => {
+      const n = (s: keyof typeof st) => g.rows.filter((r) => r.status === s).length;
+      return `<div class="region"><h3>${esc(g.region)} <span class="muted">${esc((countryOf(g.slug) ?? '').toUpperCase())}</span><b>${g.rows.length}</b></h3>
+        <p class="mini">${n('chez lui')} chez eux · ${n('visite')} en visite · ${n('étranger')} de l’étranger</p>
+        <ul>${g.rows.map((r) => `<li><span class="dot ${st[r.status][1]}"></span>${esc(r.member.name)} <small>${st[r.status][0]}${r.status !== 'chez lui' && r.profile.citizenRegion ? ` · vient de ${esc(r.profile.citizenRegion.name)}` : ''}</small></li>`).join('')}</ul></div>`;
+    }).join('') || '<p class="muted">Aucun profil importé pour l’instant.</p>'}</div>
+    <p class="muted">Les joueurs non membres présents dans une région ne sont pas encore affichés : il faut d’abord voir ce que la page région du jeu contient.</p></section>`;
+}
+
+function viewProduction(): string {
+  const prod = [...producerMap(S).entries()].sort((a, b) => b[1].length - a[1].length);
+  const c = contributions(S);
+  return `<section class="card"><h2>Ce que le parti produit</h2>
+    <p class="muted">« usine » : vue dans une fiche partagée (sûr). « marché » : le membre vend ce produit (indice).</p>
+    <div class="prods">${prod.map(([k, l]) => `<div class="prod"><h3>${productIcon(k)} ${productLabel(k)} <b>${l.length}</b></h3><ul>${l.map((p) => `<li>${esc(p.name)} <span class="tag ${p.source === 'usine' ? 'sure' : ''}">${p.source}</span> <small>${esc(p.tier)} · ${esc(p.detail)}</small></li>`).join('')}</ul></div>`).join('') || '<p class="muted">Rien de connu : importe des fiches ou le marché.</p>'}</div></section>
+  <section class="grid2">
+    <div class="card"><h2>Trous dans la chaîne</h2>${c.gaps.length ? `<ul class="list">${c.gaps.map((g) => `<li>${productIcon(g.input)} <b>${productLabel(g.input)}</b> : nécessaire pour ${esc(g.neededBy.join(', '))}, personne ne le produit.</li>`).join('')}</ul>` : '<p class="muted">Aucun.</p>'}
+      ${c.candidates.length ? `<h3>Qui pourrait s’en charger</h3><p class="muted">Membres sans production connue, les meilleurs en Économie d’abord.</p><ul class="list">${c.candidates.map((x) => `<li><b>${esc(x.member.name)}</b> · Éco ${x.economy}${x.profile?.region ? ` · ${esc(x.profile.region.name)}` : ''}${x.suggestion ? ` → <span class="tag">${productIcon(x.suggestion)} ${productLabel(x.suggestion)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>
+    <div class="card"><h2>Échanges entre membres</h2>${c.trades.length ? `<ul class="list">${c.trades.slice(0, 30).map((t) => `<li><b>${esc(t.seller.name)}</b> produit ${productIcon(t.input)} ${productLabel(t.input)}, dont <b>${esc(t.buyer.name)}</b> a besoin pour ${productIcon(t.product)} ${productLabel(t.product)}.</li>`).join('')}</ul>` : '<p class="muted">Aucun échange repéré pour l’instant.</p>'}</div>
+  </section>`;
+}
+
+function viewImport(): string {
+  const owners = S.party?.members ?? [];
+  return `<section class="card"><h2>Importer depuis le jeu</h2>
+    <ol class="steps"><li><b>Installe le favori</b> : glisse ce bouton dans ta barre de favoris → <a class="btn bm" href="${esc(__BOOKMARKLET__)}" title="Glisse-moi dans tes favoris">⁂ Import BRO</a> <span id="bmhint" class="muted" hidden>Ne clique pas ici : glisse-le dans ta barre de favoris, puis clique-le sur parlamentum.org.</span></li>
+      <li>Sur <b>parlamentum.org</b>, clique le favori. Une petite fenêtre apparaît en bas à gauche.</li>
+      <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page de ton parti (responsables), ton profil, tes entreprises, le marché.</li>
+      <li>Clique <b>Copier le code</b>, puis colle-le ci-dessous.</li></ol>
+    <details><summary>Le favori ne marche pas ? Version console</summary><p class="muted">F12 → Console, colle ce texte, Entrée, puis suis les mêmes étapes.</p><textarea readonly class="code">${esc(__CONSOLE_SCRIPT__)}</textarea></details>
+    <textarea id="code" placeholder="Colle ici le code BRO1:…"></textarea>
+    <div class="row"><button class="btn" data-act="import">Importer</button>${importMsg ? `<span class="msg">${importMsg}</span>` : ''}</div>
+    ${pendingOwner ? `<div class="ask"><p>Ces entreprises sont arrivées sans propriétaire. À qui sont-elles ?</p><select id="owner">${owners.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select> <button class="btn" data-act="owner">Valider</button></div>` : ''}
+    <p class="muted">Le code ne contient que des champs sur liste blanche : ni jeton de connexion, ni argent, ni pays réel. Chaque membre qui importe ses propres données partage sa fiche avec le parti.</p></section>
+  <section class="card"><h2>Données</h2><div class="row"><button class="btn ghost" data-act="demo">Charger la démo</button><button class="btn ghost" data-act="reset">${resetArmed ? 'Confirmer : tout effacer' : 'Tout effacer'}</button></div>
+    <p class="muted">Prototype : les données restent dans ce navigateur. À la mise en ligne, elles seront partagées entre les membres connectés avec Discord.</p></section>`;
+}
+
+function bind() {
+  app.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act!)));
+  const mq = app.querySelector<HTMLInputElement>('#mq');
+  if (mq) mq.oninput = () => { memberQuery = mq.value; render(); const n = app.querySelector<HTMLInputElement>('#mq')!; n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  const ma = app.querySelector<HTMLSelectElement>('#ma');
+  if (ma) ma.onchange = () => { memberAct = ma.value as Activity | 'tous'; render(); };
+  app.querySelectorAll<HTMLElement>('[data-sort]').forEach((th) => (th.onclick = () => {
+    const k = th.dataset.sort!; memberSort = memberSort.k === k ? { k, dir: (memberSort.dir * -1) as 1 | -1 } : { k, dir: k === 'name' || k === 'region' ? 1 : -1 }; render();
+  }));
+  app.querySelector<HTMLAnchorElement>('.bm')?.addEventListener('click', (e) => { e.preventDefault(); const h = app.querySelector<HTMLElement>('#bmhint'); if (h) h.hidden = false; });
+}
+
+function act(a: string) {
+  if (a === 'demo') { S = demoStore(now()); save(S); resetArmed = false; if (location.hash) location.hash = ''; render(); }
+  else if (a === 'reset') {
+    if (!resetArmed) { resetArmed = true; render(); return; }
+    try { localStorage.removeItem('broSite.v1'); } catch { /* ignorer */ }
+    S = load(); importMsg = ''; resetArmed = false; render();
+  }
+  else if (a === 'import') {
+    const r = decodeBundle(app.querySelector<HTMLTextAreaElement>('#code')!.value);
+    if (!r.ok) { importMsg = `<span class="err">${esc(r.error)}</span>`; render(); return; }
+    const rep = merge(S, r.bundle); save(S);
+    pendingOwner = rep.needsOwner ? r.bundle : null;
+    importMsg = `<span class="okm">✔ ${esc(rep.lines.join(' ') || 'Import fait.')}</span>`;
+    render();
+  } else if (a === 'owner' && pendingOwner) {
+    const id = app.querySelector<HTMLSelectElement>('#owner')!.value;
+    const rep = merge(S, pendingOwner, id); save(S); pendingOwner = null;
+    importMsg = `<span class="okm">✔ ${esc(rep.lines.join(' '))}</span>`; render();
+  }
+}
+
+addEventListener('hashchange', render);
+render();
