@@ -4,8 +4,8 @@
 // Rien ne part tant que tu n'as pas copié le code toi-même.
 import { PARTI_ID, nomParti } from '../src/config';
 import { encodeBundle } from '../src/codec';
-import { parseCompanies, parseListings, parseParty, parseProfile } from '../src/parse';
-import type { Bundle, Company, Listing, Party, Profile } from '../src/types';
+import { parseCompanies, parseListings, parseParty, parsePlayerCompanies, parseProfile, parseWorldPlayers } from '../src/parse';
+import type { Bundle, Company, Listing, Party, Profile, PubCompany, WorldPlayer } from '../src/types';
 
 type W = Window & { __broImport?: { show: () => void } };
 const w = window as W;
@@ -15,12 +15,17 @@ if (!/parlamentum\./.test(location.hostname)) {
 } else if (w.__broImport) {
   w.__broImport.show();
 } else {
-  const cap: { party: Party | null; profiles: Map<string, Profile>; listings: Listing[] | null; companies: Company[] | null; me: { id: string; name: string } | null } =
-    { party: null, profiles: new Map(), listings: null, companies: null, me: null };
+  const cap: { party: Party | null; profiles: Map<string, Profile>; listings: Listing[] | null; companies: Company[] | null; me: { id: string; name: string } | null;
+    playerCompanies: Map<string, PubCompany[]>; world: Map<string, WorldPlayer> } =
+    { party: null, profiles: new Map(), listings: null, companies: null, me: null, playerCompanies: new Map(), world: new Map() };
+  // Classement mondial et usines des joueurs : on ne garde que les membres du parti capté (périmètre, voir SPEC §3 bis).
+  const isMember = (id: string) => !!cap.party?.members.some((m) => m.id === id);
 
   const take = (path: string, j: unknown) => {
     if (/^\/api\/parties\/[^/]+$/.test(path)) { const p = parseParty(j); if (p && (!PARTI_ID || p.id === PARTI_ID)) cap.party = p; }
     else if (/^\/api\/players\/[^/]+\/profile$/.test(path)) { const p = parseProfile(j); if (p) cap.profiles.set(p.id, p); }
+    else if (/^\/api\/players\/[^/]+\/companies$/.test(path)) cap.playerCompanies.set(path.split('/')[3]!, parsePlayerCompanies(j));
+    else if (path === '/api/world/players') for (const p of parseWorldPlayers(j)) cap.world.set(p.id, p);
     else if (path === '/api/market') cap.listings = parseListings(j);
     else if (path === '/api/companies') cap.companies = parseCompanies(j);
     else if (path === '/api/me') {
@@ -33,7 +38,7 @@ if (!/parlamentum\./.test(location.hostname)) {
     try {
       const u = new URL(url, location.origin);
       if (method.toUpperCase() !== 'GET' || u.origin !== location.origin || !u.pathname.startsWith('/api/')) return;
-      if (!/^\/api\/(parties\/[^/]+|players\/[^/]+\/profile|market|companies|me)$/.test(u.pathname)) return;
+      if (!/^\/api\/(parties\/[^/]+|players\/[^/]+\/(profile|companies)|world\/players|market|companies|me)$/.test(u.pathname)) return;
       Promise.resolve(get()).then((j) => take(u.pathname, j)).catch(() => {});
     } catch { /* ignorer */ }
   };
@@ -69,6 +74,8 @@ if (!/parlamentum\./.test(location.hostname)) {
       v: 1, at: new Date().toISOString(), by: cap.me, party: cap.party,
       profiles: [...cap.profiles.values()], listings: cap.listings ?? [],
       companies: cap.companies?.length ? { ownerId: cap.me?.id ?? null, list: cap.companies } : null,
+      playerCompanies: [...cap.playerCompanies].filter(([id]) => !cap.party || isMember(id)).map(([playerId, list]) => ({ playerId, list })),
+      stats: [...cap.world.values()].filter((p) => isMember(p.id)),
     };
   }
   function paint() {
@@ -78,9 +85,11 @@ if (!/parlamentum\./.test(location.hostname)) {
       button{font:600 13px system-ui;border-radius:9px;border:1px solid #d4a72c;background:#d4a72c;color:#141414;padding:7px 10px;cursor:pointer}
       button.s{background:none;color:#f2d27a} .r{display:flex;gap:8px;margin-top:8px} small{color:#93a0b8}</style>
       <div class="b"><h1>⁂ Import BRO</h1>
-      <p>Navigue dans le jeu avec ses menus, <b>sans recharger</b> : ouvre la page ${PARTI_ID ? 'de ' + esc(nomParti(cap.party?.name)) : 'du parti'}, ton profil, tes entreprises, le marché.</p>
+      <p>Navigue dans le jeu avec ses menus, <b>sans recharger</b> : ouvre la page ${PARTI_ID ? 'de ' + esc(nomParti(cap.party?.name)) : 'du parti'}, puis le profil de chaque membre (et ses entreprises), le classement Stats, le marché.</p>
       <ul><li>${ok(!!cap.party)} Parti${cap.party ? ` : ${esc(cap.party.name)} (${cap.party.members.length} membres)` : ''}</li>
       <li>${ok(cap.profiles.size > 0)} Profils : ${cap.profiles.size}</li>
+      <li>${ok(cap.playerCompanies.size > 0)} Usines de joueurs : ${cap.playerCompanies.size} <small>(page profil → entreprises)</small></li>
+      <li>${ok(worldKept() > 0)} Classement : ${cap.party ? `${worldKept()} membre(s) du parti` : cap.world.size ? 'ouvre d’abord la page du parti' : '—'}</li>
       <li>${ok(!!cap.companies)} Mes entreprises${cap.companies ? ` : ${cap.companies.length}` : ''}</li>
       <li>${ok(!!cap.listings)} Marché${cap.listings ? ` : ${cap.listings.length} offres` : ''}</li>
       <li>${ok(!!cap.me)} Moi${cap.me ? ` : ${esc(cap.me.name)}` : ' (s’affiche en changeant de page)'}</li></ul>
@@ -94,6 +103,7 @@ if (!/parlamentum\./.test(location.hostname)) {
     };
     root.getElementById('x')!.onclick = () => { host.style.display = 'none'; };
   }
+  const worldKept = () => [...cap.world.keys()].filter(isMember).length;
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   w.__broImport = { show: () => { host.style.display = ''; paint(); } };
   paint();

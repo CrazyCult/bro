@@ -45,7 +45,32 @@ export function overview(s: Store, now: number): Overview {
   };
 }
 
-export type Source = 'usine' | 'marché';
+/** Compétences d'un membre : profil importé d'abord, sinon classement mondial. */
+export function skillsOf(s: Store, id: string): { economy: number; strength: number; education: number; xp: number | null; source: 'profil' | 'classement' } | null {
+  const p = s.profiles[id], w = s.stats[id];
+  if (p) return { economy: p.economySkill, strength: p.strength, education: p.education, xp: w?.xp ?? null, source: 'profil' };
+  if (w) return { economy: w.economySkill, strength: w.strength, education: w.education, xp: w.xp, source: 'classement' };
+  return null;
+}
+
+/** Usines connues d'un membre et d'où elles viennent : fiche partagée > page de ses entreprises > aperçu du profil. */
+export function companiesOf(s: Store, id: string): { count: number | null; source: 'fiche' | 'profil' | 'aperçu' | null } {
+  if (s.companies[id]) return { count: s.companies[id]!.list.length, source: 'fiche' };
+  if (s.playerCompanies[id]) return { count: s.playerCompanies[id]!.list.length, source: 'profil' };
+  const p = s.profiles[id];
+  if (p) return { count: p.companyCount ?? p.topCompanies.length, source: p.topCompanies.length ? 'aperçu' : null };
+  return { count: null, source: null };
+}
+
+/** Membres dont le profil a été importé, et ceux qui manquent. */
+export function coverage(s: Store): { known: number; total: number; missing: Member[]; withCompanies: number } {
+  const m = s.party?.members ?? [];
+  const missing = m.filter((x) => !s.profiles[x.id]);
+  return { known: m.length - missing.length, total: m.length, missing, withCompanies: m.filter((x) => s.companies[x.id] || s.playerCompanies[x.id]).length };
+}
+
+/** usine = fiche partagée ou page des entreprises du joueur (sûr) · profil = aperçu ≤ 3 usines (sûr mais partiel) · marché = indice. */
+export type Source = 'usine' | 'profil' | 'marché';
 export type Producer = { memberId: string; name: string; tier: string; source: Source; detail: string };
 
 /** Qui produit quoi : usines importées (sûr) + offres de vente au marché (indice). Clé = produit. */
@@ -57,13 +82,17 @@ export function producerMap(s: Store): Map<string, Producer[]> {
     if (!l.some((x) => x.memberId === p.memberId && x.tier === p.tier && x.source === p.source)) l.push(p);
     out.set(k, l);
   };
-  for (const [id, c] of Object.entries(s.companies)) {
-    const m = members.get(id); if (!m) continue;
-    for (const co of c.list) add(co.produces, { memberId: id, name: m.name, tier: co.tier, source: 'usine', detail: `niv. ${co.level}${co.region ? ` · ${co.region.name}` : ''}` });
+  const sure = new Map<string, Set<string>>(); // membre → produits connus par une usine
+  const mark = (id: string, k: string) => (sure.get(id) ?? sure.set(id, new Set()).get(id)!).add(k);
+  for (const m of members.values()) {
+    const own = s.companies[m.id], pub = s.playerCompanies[m.id], top = s.profiles[m.id]?.topCompanies ?? [];
+    if (own) for (const co of own.list) { mark(m.id, co.produces); add(co.produces, { memberId: m.id, name: m.name, tier: co.tier, source: 'usine', detail: `niv. ${co.level}${co.region ? ` · ${co.region.name}` : ''}` }); }
+    else if (pub) for (const co of pub.list) { mark(m.id, co.produces); add(co.produces, { memberId: m.id, name: m.name, tier: co.tier, source: 'usine', detail: `niv. ${co.level}${co.regionName ? ` · ${co.regionName}` : ''}` }); }
+    else for (const co of top) { mark(m.id, co.produces); add(co.produces, { memberId: m.id, name: m.name, tier: co.tier, source: 'profil', detail: `niv. ${co.level} · aperçu du profil` }); }
   }
   for (const l of s.listings?.items ?? []) {
     const m = members.get(l.ownerId); if (!m) continue;
-    if (s.companies[l.ownerId]?.list.some((c) => c.produces === l.itemType)) continue; // déjà sûr
+    if (sure.get(l.ownerId)?.has(l.itemType)) continue; // déjà connu par une usine
     add(l.itemType, { memberId: l.ownerId, name: m.name, tier: l.tier, source: 'marché', detail: `vend ${Math.round(l.remaining)} à ${l.price.toFixed(2)}` });
   }
   return out;
@@ -84,7 +113,7 @@ export function contributions(s: Store): Contribution {
   const prod = producerMap(s);
   const needs: Need[] = [];
   for (const [product, producers] of prod) {
-    const factories = producers.filter((p) => p.source === 'usine' || recipe(product as ProductKey, 'T1').length);
+    const factories = producers.filter((p) => p.source !== 'marché' || recipe(product as ProductKey, 'T1').length);
     const r = recipe(product as ProductKey, (factories[0]?.tier ?? 'T1') as Tier);
     if (!r.length) continue;
     needs.push({ product, consumers: factories, inputs: r.map((i) => ({ key: i.key, qty: i.qty, producers: prod.get(i.key) ?? [] })) });
@@ -102,8 +131,8 @@ export function contributions(s: Store): Contribution {
   const firstGap = gaps[0]?.input ?? null;
   const candidates = (s.party?.members ?? [])
     .filter((m) => !owning.has(m.id))
-    .map((m) => { const p = s.profiles[m.id] ?? null; return { member: m, profile: p, economy: p?.economySkill ?? 0 }; })
-    .filter((c) => c.profile)
+    .map((m) => { const p = s.profiles[m.id] ?? null, k = skillsOf(s, m.id); return { member: m, profile: p, economy: k?.economy ?? -1 }; })
+    .filter((c) => c.economy >= 0)
     .sort((a, b) => b.economy - a.economy)
     .slice(0, 8)
     .map((c, i) => ({ ...c, suggestion: gaps[i % Math.max(1, gaps.length)]?.input ?? firstGap }));

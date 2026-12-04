@@ -1,5 +1,5 @@
 // Code d'import « BRO1: » : JSON compressé en base64 (UTF-8). Le favori l'écrit, le site le lit.
-import { parseCompanies, parseListings, parseParty, parseProfile } from './parse';
+import { parseCompanies, parseListings, parseParty, parsePlayerCompanies, parseProfile, parseWorldPlayers } from './parse';
 import type { Bundle, Company } from './types';
 
 export const PREFIX = 'BRO1:';
@@ -37,7 +37,12 @@ export function decodeBundle(code: string): { ok: true; bundle: Bundle } | { ok:
     profiles: Array.isArray(raw.profiles) ? raw.profiles.flatMap((p) => { const x = parseProfile(p); return x ? [x] : []; }) : [],
     listings: parseListings(raw.listings),
     companies: list.length ? { ownerId: c && typeof c.ownerId === 'string' ? c.ownerId : null, list } : null,
+    playerCompanies: Array.isArray(raw.playerCompanies) ? raw.playerCompanies.flatMap((x) => {
+      const e = x && typeof x === 'object' ? x as { playerId?: unknown; list?: unknown } : {};
+      return typeof e.playerId === 'string' ? [{ playerId: e.playerId, list: parsePlayerCompanies(e.list) }] : [];
+    }) : [],
+    stats: parseWorldPlayers(raw.stats),
   };
-  if (!bundle.party && !bundle.profiles.length && !bundle.listings.length && !bundle.companies) return { ok: false, error: 'Le code ne contient rien d’utilisable.' };
+  if (!bundle.party && !bundle.profiles.length && !bundle.listings.length && !bundle.companies && !bundle.playerCompanies!.length && !bundle.stats!.length) return { ok: false, error: 'Le code ne contient rien d’utilisable.' };
   return { ok: true, bundle };
 }

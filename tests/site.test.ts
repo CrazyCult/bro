@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { activity, contributions, countryOf, overview, presence, producerMap } from '../src/analysis';
+import { activity, companiesOf, contributions, countryOf, coverage, overview, presence, producerMap, skillsOf } from '../src/analysis';
 import { decodeBundle, encodeBundle } from '../src/codec';
 import { demoStore } from '../src/demo';
-import { parseProfile } from '../src/parse';
+import { parsePlayerCompanies, parseProfile, parseWorldPlayers } from '../src/parse';
 import { merge, onlyTrackedParty } from '../src/store';
 import { idDepuisAdresse } from '../src/config';
 import { emptyStore, type Bundle } from '../src/types';
@@ -92,5 +92,58 @@ describe('parti suivi', () => {
     expect(onlyTrackedParty(b, ID, 'Unione Milan')).toBeNull(); expect(b.party?.id).toBe(ID);
     const c: Bundle = { ...b, party: party('cdemoparty0000000000000002', 'Autre') };
     expect(onlyTrackedParty(c, null, 'Unione Milan')).toBeNull(); expect(c.party).not.toBeNull();
+  });
+});
+
+describe('fiches des membres complétées (phase 1 bis)', () => {
+  const party = { id: 'cdemoparty0000000000000009', name: 'P', abbr: 'P', description: '', stateName: null, hqRegionName: null, leaderId: null, seats: 0, membershipMode: null,
+    members: [{ id: 'cdemoa', name: 'Aster', level: 3, role: 'MEMBER', joinedAt: null, lastSeenAt: null, citizen: true },
+              { id: 'cdemob', name: 'Bruma', level: 4, role: 'MEMBER', joinedAt: null, lastSeenAt: null, citizen: true }] };
+  const base: Bundle = { v: 1, at: '2026-12-04T20:00:00Z', by: null, party, profiles: [], listings: [], companies: null };
+
+  it('profil : topCompanies gardé (3 au plus), sans champ inconnu', () => {
+    const p = parseProfile({ id: 'cdemoa', name: 'Aster', record: { topCompanies: [1, 2, 3, 4].map((i) => ({ id: `c${i}`, name: 'U', produces: 'FOOD', tier: 'T1', level: i, type: 'RAW', gold: '999' })) } })!;
+    expect(p.topCompanies).toHaveLength(3);
+    expect(JSON.stringify(p.topCompanies)).not.toContain('999');
+  });
+  it('usines d’un joueur : lues depuis /api/players/:id/companies', () => {
+    const l = parsePlayerCompanies([{ id: 'x', name: 'Mine', type: 'RAW', produces: 'IRON_RAW', tier: 'T1', level: 2, regionName: 'Bali' }, { name: 'sans id' }]);
+    expect(l).toEqual([{ id: 'x', name: 'Mine', produces: 'IRON_RAW', tier: 'T1', level: 2, regionName: 'Bali' }]);
+  });
+  it('classement : seuls les membres du parti sont gardés, même si le code en contient d’autres', () => {
+    const stats = parseWorldPlayers({ total: 2, players: [{ id: 'cdemoa', name: 'Aster', economySkill: 42, xp: 900 }, { id: 'cdemozz', name: 'Dehors', economySkill: 99 }] });
+    const s = emptyStore();
+    const r = merge(s, { ...base, stats });
+    expect(Object.keys(s.stats)).toEqual(['cdemoa']);
+    expect(r.lines.join(' ')).toContain('1 non-membre(s) ignoré(s)');
+    expect(skillsOf(s, 'cdemoa')).toMatchObject({ economy: 42, xp: 900, source: 'classement' });
+  });
+  it('production : usines du joueur (sûr) puis aperçu du profil, le marché ne double pas', () => {
+    const s = emptyStore();
+    const prof = parseProfile({ id: 'cdemob', name: 'Bruma', companyCount: 5, record: { topCompanies: [{ id: 't', produces: 'COAL_RAW', tier: 'T1', level: 1 }] } })!;
+    merge(s, { ...base, profiles: [prof], playerCompanies: [{ playerId: 'cdemoa', list: parsePlayerCompanies([{ id: 'u', produces: 'IRON_RAW', tier: 'T1', level: 3, regionName: 'Bali' }]) }],
+      listings: [{ ownerId: 'cdemoa', ownerName: 'Aster', itemType: 'IRON_RAW', tier: 'T1', price: 1, remaining: 10 }] });
+    const pm = producerMap(s);
+    expect(pm.get('IRON_RAW')).toEqual([expect.objectContaining({ memberId: 'cdemoa', source: 'usine' })]);
+    expect(pm.get('COAL_RAW')?.[0]?.source).toBe('profil');
+    expect(companiesOf(s, 'cdemob')).toEqual({ count: 5, source: 'aperçu' });
+    expect(companiesOf(s, 'cdemoa')).toEqual({ count: 1, source: 'profil' });
+  });
+  it('couverture : profils connus et membres manquants', () => {
+    const s = emptyStore();
+    merge(s, { ...base, profiles: [parseProfile({ id: 'cdemoa', name: 'Aster' })!] });
+    const c = coverage(s);
+    expect([c.known, c.total]).toEqual([1, 2]); expect(c.missing.map((m) => m.name)).toEqual(['Bruma']);
+  });
+  it('anciens codes BRO1 sans les nouveaux champs : toujours lisibles', () => {
+    const old = encodeBundle(base).replace(/^BRO1:/, '');
+    const r = decodeBundle('BRO1:' + old);
+    expect(r.ok && r.bundle.stats).toEqual([]);
+  });
+  it('démo : le classement complète les membres sans profil', () => {
+    const d = demoStore(NOW);
+    expect(coverage(d).known).toBe(18);
+    expect(Object.keys(d.stats)).toHaveLength(6);
+    expect(d.party!.members.filter((m) => skillsOf(d, m.id)).length).toBe(24);
   });
 });

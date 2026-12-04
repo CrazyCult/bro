@@ -4,6 +4,18 @@ Chaque étape : code + tests (`npm test`, `npm run check`, `python3 tests/e2e.py
 
 ## Fait
 - [x] v0.1 — prototype local : 5 pages, favori d'import, liste blanche, démo fictive, tests unitaires et e2e.
+- [x] Parti suivi réglable (`src/config.ts`) : le favori et l'import écartent tout autre parti.
+- [x] Phase 1 bis (4 décembre) : `topCompanies` du profil, `/api/players/:id/companies`, `/api/world/players` filtré
+      aux membres (favori ET fusion), colonne XP, « inactif (jeu) », couverture « Profils connus » sur Importer.
+
+## Phase 1 bis — compléter les fiches des membres (avant la mise en ligne)
+- [x] `src/parse.ts` + favori : garder `record.topCompanies` du profil (liste blanche, voir API-JEU.md) et les
+      afficher dans Membres et Production (source « profil », entre « usine » sûre et « marché » indice).
+- [x] **Toutes les usines d'un joueur** : capter `GET /api/players/:id/companies` (voir API-JEU.md) dans le favori
+      et `src/parse.ts` ; source « profil » sûre. Remplace `topCompanies` et rend la fiche partagée inutile pour les usines.
+- [x] Favori : capter `/api/world/players` en ne gardant **que les membres du parti capté** (par `id`), pour
+      compléter compétences, XP et inactivité. Ignorer `/api/world/parties|countries|regions|stats`.
+- [x] Page Importer : indiquer combien de membres ont un profil connu (« 18/27 ») et lesquels manquent.
 
 ## Phase 2 — en ligne
 1. [x] Mettre le projet sur GitHub (dépôt privé), `.gitignore` (node_modules, dist, .env*, .vercel).
@@ -20,5 +32,6 @@ Chaque étape : code + tests (`npm test`, `npm run check`, `python3 tests/e2e.py
 9. [ ] Bascule sur BRO quand le parti existe dans le jeu (changer `adresse`, `nom`, `test: false` dans `src/config.ts`) ; puis branchement de l'extension Parlamentum Brain.
 
 ## Plus tard
+- Hors périmètre actuel, si l'équipe change d'avis : partis rivaux, atlas des régions, pays et blocs (formes dans API-JEU.md).
 - Joueurs non membres présents dans une région (après relevé de la page région).
 - Historique (évolution des membres, de la production) à partir des imports successifs.

@@ -53,6 +53,20 @@ export function merge(s: Store, b: Bundle, ownerId?: string): MergeReport {
       lines.push(`${b.companies.list.length} entreprise(s) de ${b.by?.name ?? s.profiles[owner]?.name ?? 'ce membre'}.`);
     }
   }
+  const inParty = (id: string) => !s.party || s.party.members.some((m) => m.id === id);
+  for (const pc of (b.playerCompanies ?? []).filter((x) => inParty(x.playerId))) {
+    const old = s.playerCompanies[pc.playerId];
+    if (!old || old.importedAt <= b.at) s.playerCompanies[pc.playerId] = { list: pc.list, importedAt: b.at };
+  }
+  if (b.playerCompanies?.length) lines.push(`Usines de ${b.playerCompanies.length} joueur(s).`);
+  // Classement mondial : on ne garde que les membres du parti (le favori filtre déjà ; on re-filtre ici).
+  const members = new Set((s.party?.members ?? []).map((m) => m.id));
+  const stats = (b.stats ?? []).filter((p) => members.has(p.id));
+  for (const p of stats) {
+    const old = s.stats[p.id];
+    if (!old || old.importedAt <= b.at) s.stats[p.id] = { ...p, importedAt: b.at };
+  }
+  if (b.stats?.length) lines.push(`Classement : ${stats.length} membre(s) complété(s)${stats.length < b.stats.length ? `, ${b.stats.length - stats.length} non-membre(s) ignoré(s)` : ''}.`);
   // Un membre qui importe sa propre fiche la partage avec le parti.
   if (b.by && (b.companies || b.profiles.some((p) => p.id === b.by!.id))) s.shared[b.by.id] = b.at;
   return { lines, needsOwner };

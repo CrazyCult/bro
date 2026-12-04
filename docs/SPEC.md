@@ -28,6 +28,22 @@ limitées à ce que le jeu montre à tout joueur.
 - Qui importe quoi : un **responsable** importe la page du parti ; **chaque membre** importe son profil et ses
   entreprises (= il partage sa fiche).
 
+## 3 bis. Périmètre : le parti et ses membres seulement
+Cible : **un parti de 20 à 30 membres**. Le site ne suit que ce parti et ses membres. Pas de partis rivaux,
+d'atlas des régions ni de statistiques de pays (voir API-JEU.md si on change d'avis un jour).
+
+Sources, toutes passives (pages qu'un membre ouvre avec le favori ou l'extension) :
+| Donnée | Source | Qui la fournit |
+| --- | --- | --- |
+| Liste des membres, rôles, activité | page du parti | un responsable |
+| Région actuelle, compétences, 3 plus grosses usines (`topCompanies`), nombre d'usines | profil de chaque membre | un responsable qui ouvre les ~30 profils (5 min), ou chaque membre le sien |
+| Compétences et XP | classement Stats (`/api/world/players`) | facultatif ; **filtré aux seuls membres du parti dans le favori** |
+| Toutes les usines d'un membre | `/api/players/:id/companies` (page profil du joueur) | un responsable, en ouvrant la page de chaque membre |
+| Ce que chacun vend | marché national | n'importe quel membre |
+
+Le favori ne garde des listes mondiales que les lignes des membres du parti : le code reste petit et aucun
+joueur extérieur au parti n'est stocké. Aucune lecture automatique : pas besoin d'accord des admins.
+
 ## 4. Phase 2 — mise en ligne
 ### 4.1 Hébergement
 Vercel : site statique `dist/` + fonctions serveur `api/*.ts` (runtime Node). Base : **Postgres** (Neon via la

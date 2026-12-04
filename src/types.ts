@@ -26,6 +26,17 @@ export type Profile = {
   work: { shifts: number; units: number } | null;
   war: { damage: number; hits: number; wars: number } | null;
   ministerRoles: string[];
+  /** Aperçu des plus grosses usines (≤ 3), visible sur le profil de n'importe quel joueur. */
+  topCompanies: PubCompany[];
+};
+
+/** Usine d'un joueur vue de l'extérieur (profil, ou page de ses entreprises). Pas d'effectifs. */
+export type PubCompany = { id: string; name: string; produces: string; tier: string; level: number; regionName: string | null };
+
+/** Ligne du classement mondial (Stats), gardée seulement pour les membres du parti. */
+export type WorldPlayer = {
+  id: string; name: string; level: number; strength: number; education: number; economySkill: number;
+  xp: number | null; citizenSince: string | null; inactiveAt: string | null; citizenState: string | null;
 };
 
 export type Company = {
@@ -40,6 +51,10 @@ export type Bundle = {
   v: 1; at: string; by: { id: string; name: string } | null;
   party: Party | null; profiles: Profile[]; listings: Listing[];
   companies: { ownerId: string | null; list: Company[] } | null;
+  /** Toutes les usines de joueurs (GET /api/players/:id/companies). Absent des anciens codes. */
+  playerCompanies?: { playerId: string; list: PubCompany[] }[];
+  /** Classement mondial, déjà filtré aux membres du parti par le favori. Absent des anciens codes. */
+  stats?: WorldPlayer[];
 };
 
 export type Store = {
@@ -47,9 +62,13 @@ export type Store = {
   profiles: Record<string, Profile & { importedAt: string }>;
   companies: Record<string, { list: Company[]; importedAt: string }>;
   listings: { at: string; items: Listing[] } | null;
+  /** Toutes les usines d'un joueur, vues sur sa page profil. */
+  playerCompanies: Record<string, { list: PubCompany[]; importedAt: string }>;
+  /** Classement mondial (membres du parti seulement). */
+  stats: Record<string, WorldPlayer & { importedAt: string }>;
   /** Membres qui ont importé eux-mêmes leur fiche. */
   shared: Record<string, string>;
   demo: boolean;
 };
 
-export const emptyStore = (): Store => ({ party: null, profiles: {}, companies: {}, listings: null, shared: {}, demo: false });
+export const emptyStore = (): Store => ({ party: null, profiles: {}, companies: {}, playerCompanies: {}, stats: {}, listings: null, shared: {}, demo: false });

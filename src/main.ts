@@ -1,5 +1,5 @@
 // Site BRO — interface. Pages : Vue d'ensemble, Membres, Présence, Production & apports, Importer.
-import { activity, contributions, countryOf, overview, presence, producerMap, productIcon, productLabel, type Activity } from './analysis';
+import { activity, companiesOf, contributions, countryOf, coverage, overview, presence, producerMap, productIcon, productLabel, skillsOf, type Activity } from './analysis';
 import { decodeBundle } from './codec';
 import { demoStore } from './demo';
 import { PARTI_ID, PARTI_SUIVI, nomParti } from './config';
@@ -61,13 +61,13 @@ function viewOverview(): string {
     ${kpi('Actifs 24 h', String(o.activeDay), `${o.activeWeek} cette semaine`)}
     ${kpi('Inactifs', String(o.inactive), 'plus de 7 jours')}
     ${kpi('Citoyens', String(o.citizens), `${o.foreigners} étranger(s)`)}
-    ${kpi('Fiches partagées', `${o.shared}/${o.members}`, `${o.profiles} profil(s) connus`)}
+    ${kpi('Profils connus', `${o.profiles}/${o.members}`, `${o.shared} fiche(s) partagée(s)`)}
     ${kpi('Entreprises', String(o.companies), `${o.producers} produit(s) couverts`)}
   </section>
   <section class="grid2">
     <div class="card"><h2>À faire pour le parti</h2>${c.gaps.length ? `<ul class="list">${c.gaps.slice(0, 4).map((g) => `<li>${productIcon(g.input)} <b>${productLabel(g.input)}</b> manque : personne ne le produit, alors que ${esc(g.neededBy.join(', '))} en a besoin.</li>`).join('')}</ul>` : '<p class="muted">Aucun trou détecté dans la chaîne connue.</p>'}
       ${c.trades.length ? `<p>${c.trades.length} échange(s) possible(s) entre membres. <a href="#production">Voir</a></p>` : ''}
-      ${o.shared < o.members ? `<p class="muted">${o.members - o.shared} membre(s) n'ont pas encore partagé leur fiche : plus il y en a, plus l'analyse est juste.</p>` : ''}</div>
+      ${o.profiles < o.members ? `<p class="muted">${o.members - o.profiles} profil(s) de membre manquent : plus il y en a, plus l'analyse est juste. <a href="#importer">Lesquels</a></p>` : ''}</div>
     <div class="card"><h2>Rôles</h2><ul class="list">${o.roles.map(([r, n]) => `<li>${esc(role(r))} <b>${n}</b></li>`).join('')}</ul>
       ${S.listings ? `<p class="muted">Marché importé le ${when(S.listings.at)}.</p>` : ''}</div>
   </section>`;
@@ -75,33 +75,35 @@ function viewOverview(): string {
 
 function viewMembers(): string {
   const q = memberQuery.trim().toLowerCase();
-  type Row = { id: string; name: string; role: string; level: number; act: Activity; lastSeen: number; citizen: boolean; region: string; eco: number; str: number; edu: number; companies: number; shared: boolean; products: string };
+  type Row = { id: string; name: string; role: string; level: number; act: Activity; lastSeen: number; citizen: boolean; region: string; eco: number; str: number; edu: number; xp: number; fromRank: boolean; gameInactive: boolean; companies: number; coSrc: string | null; shared: boolean; products: string };
   const prod = producerMap(S);
   const byMember = new Map<string, Set<string>>();
   for (const [k, l] of prod) for (const p of l) (byMember.get(p.memberId) ?? byMember.set(p.memberId, new Set()).get(p.memberId)!).add(k);
   let rows: Row[] = S.party!.members.map((m) => {
-    const p = S.profiles[m.id];
+    const p = S.profiles[m.id], k = skillsOf(S, m.id), co = companiesOf(S, m.id);
     return {
       id: m.id, name: m.name, role: m.role, level: m.level, act: activity(m.lastSeenAt, now()), lastSeen: m.lastSeenAt ? Date.parse(m.lastSeenAt) : 0, citizen: m.citizen,
-      region: p?.region?.name ?? '', eco: p?.economySkill ?? -1, str: p?.strength ?? -1, edu: p?.education ?? -1,
-      companies: S.companies[m.id]?.list.length ?? p?.companyCount ?? -1, shared: !!S.shared[m.id],
+      region: p?.region?.name ?? '', eco: k?.economy ?? -1, str: k?.strength ?? -1, edu: k?.education ?? -1, xp: k?.xp ?? -1,
+      fromRank: k?.source === 'classement', gameInactive: !!S.stats[m.id]?.inactiveAt,
+      companies: co.count ?? -1, coSrc: co.source, shared: !!S.shared[m.id],
       products: [...(byMember.get(m.id) ?? [])].map((k) => `<span title="${productLabel(k)}">${productIcon(k)}</span>`).join(' '),
     };
   });
   if (q) rows = rows.filter((r) => `${r.name} ${r.region} ${role(r.role)}`.toLowerCase().includes(q));
   if (memberAct !== 'tous') rows = rows.filter((r) => r.act === memberAct);
   const k = memberSort.k as keyof Row;
-  rows.sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * memberSort.dir);
+  rows.sort((a, b) => ((a[k] ?? "") > (b[k] ?? "") ? 1 : (a[k] ?? "") < (b[k] ?? "") ? -1 : 0) * memberSort.dir);
   const th = (key: string, l: string) => `<th data-sort="${key}" class="${memberSort.k === key ? 'sorted' : ''}">${l}${memberSort.k === key ? (memberSort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
   const val = (n: number) => (n < 0 ? '<span class="muted">—</span>' : String(n));
   return `<section class="card"><div class="row between"><h2>Membres (${rows.length})</h2>
     <div class="row"><input id="mq" placeholder="Nom, région, rôle…" value="${esc(memberQuery)}">
     <select id="ma">${(['tous', 'jour', 'semaine', 'inactif'] as const).map((a) => `<option value="${a}" ${memberAct === a ? 'selected' : ''}>${a === 'tous' ? 'Toute activité' : ACT[a][0]}</option>`).join('')}</select></div></div>
-    <div class="scroll"><table><thead><tr>${th('name', 'Membre')}${th('role', 'Rôle')}${th('level', 'Niv.')}${th('lastSeen', 'Vu il y a')}${th('region', 'Région actuelle')}${th('eco', 'Éco')}${th('str', 'Force')}${th('edu', 'Édu')}${th('companies', 'Entr.')}<th>Produit</th>${th('shared', 'Fiche')}</tr></thead>
-    <tbody>${rows.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.citizen ? '' : ' <span class="tag">étranger</span>'}</td><td>${esc(role(r.role))}</td><td>${r.level}</td>
+    <div class="scroll"><table><thead><tr>${th('name', 'Membre')}${th('role', 'Rôle')}${th('level', 'Niv.')}${th('lastSeen', 'Vu il y a')}${th('region', 'Région actuelle')}${th('eco', 'Éco')}${th('str', 'Force')}${th('edu', 'Édu')}${th('xp', 'XP')}${th('companies', 'Usines')}<th>Produit</th>${th('shared', 'Fiche')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.citizen ? '' : ' <span class="tag">étranger</span>'}${r.gameInactive ? ' <span class="tag warn">inactif (jeu)</span>' : ''}</td><td>${esc(role(r.role))}</td><td>${r.level}</td>
       <td><span class="dot ${ACT[r.act][1]}"></span>${r.lastSeen ? ago(new Date(r.lastSeen).toISOString()) : '—'}</td><td>${esc(r.region) || '<span class="muted">—</span>'}</td>
-      <td>${val(r.eco)}</td><td>${val(r.str)}</td><td>${val(r.edu)}</td><td>${val(r.companies)}</td><td>${r.products || '<span class="muted">—</span>'}</td><td>${r.shared ? '✔' : ''}</td></tr>`).join('')}</tbody></table></div>
-    <p class="muted">« — » : profil pas encore importé. Région, compétences et entreprises viennent du profil de chaque membre.</p></section>`;
+      <td${r.fromRank ? ' class="rank" title="D’après le classement Stats"' : ''}>${val(r.eco)}</td><td${r.fromRank ? ' class="rank"' : ''}>${val(r.str)}</td><td${r.fromRank ? ' class="rank"' : ''}>${val(r.edu)}</td><td>${r.xp < 0 ? '<span class="muted">—</span>' : nf.format(r.xp)}</td>
+      <td>${val(r.companies)}${r.coSrc === 'aperçu' && r.companies > 0 ? ' <small class="muted" title="Seules les 3 plus grosses sont visibles sur le profil">aperçu</small>' : ''}</td><td>${r.products || '<span class="muted">—</span>'}</td><td>${r.shared ? '✔' : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted">« — » : pas encore connu. Région, compétences et usines viennent du profil de chaque membre ; compétences en <span class="rank">italique</span> : d’après le classement Stats ; usines « aperçu » : seules les 3 plus grosses (ouvrir ses entreprises sur son profil pour toutes les voir).</p></section>`;
 }
 
 function viewPresence(): string {
@@ -123,8 +125,8 @@ function viewProduction(): string {
   const prod = [...producerMap(S).entries()].sort((a, b) => b[1].length - a[1].length);
   const c = contributions(S);
   return `<section class="card"><h2>Ce que le parti produit</h2>
-    <p class="muted">« usine » : vue dans une fiche partagée (sûr). « marché » : le membre vend ce produit (indice).</p>
-    <div class="prods">${prod.map(([k, l]) => `<div class="prod"><h3>${productIcon(k)} ${productLabel(k)} <b>${l.length}</b></h3><ul>${l.map((p) => `<li>${esc(p.name)} <span class="tag ${p.source === 'usine' ? 'sure' : ''}">${p.source}</span> <small>${esc(p.tier)} · ${esc(p.detail)}</small></li>`).join('')}</ul></div>`).join('') || '<p class="muted">Rien de connu : importe des fiches ou le marché.</p>'}</div></section>
+    <p class="muted">« usine » : vue dans une fiche partagée ou sur la page entreprises du joueur (sûr). « profil » : aperçu des 3 plus grosses usines (sûr, mais incomplet). « marché » : le membre vend ce produit (indice).</p>
+    <div class="prods">${prod.map(([k, l]) => `<div class="prod"><h3>${productIcon(k)} ${productLabel(k)} <b>${l.length}</b></h3><ul>${l.map((p) => `<li>${esc(p.name)} <span class="tag ${p.source === 'marché' ? '' : 'sure'}">${p.source}</span> <small>${esc(p.tier)} · ${esc(p.detail)}</small></li>`).join('')}</ul></div>`).join('') || '<p class="muted">Rien de connu : importe des fiches ou le marché.</p>'}</div></section>
   <section class="grid2">
     <div class="card"><h2>Trous dans la chaîne</h2>${c.gaps.length ? `<ul class="list">${c.gaps.map((g) => `<li>${productIcon(g.input)} <b>${productLabel(g.input)}</b> : nécessaire pour ${esc(g.neededBy.join(', '))}, personne ne le produit.</li>`).join('')}</ul>` : '<p class="muted">Aucun.</p>'}
       ${c.candidates.length ? `<h3>Qui pourrait s’en charger</h3><p class="muted">Membres sans production connue, les meilleurs en Économie d’abord.</p><ul class="list">${c.candidates.map((x) => `<li><b>${esc(x.member.name)}</b> · Éco ${x.economy}${x.profile?.region ? ` · ${esc(x.profile.region.name)}` : ''}${x.suggestion ? ` → <span class="tag">${productIcon(x.suggestion)} ${productLabel(x.suggestion)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>
@@ -141,15 +143,24 @@ function viewImport(): string {
   return `<section class="card"><h2>Importer depuis le jeu</h2>
     <ol class="steps"><li><b>Installe le favori</b> : glisse ce bouton dans ta barre de favoris → <a class="btn bm" href="${esc(__BOOKMARKLET__)}" title="Glisse-moi dans tes favoris">⁂ Import BRO</a> <span id="bmhint" class="muted" hidden>Ne clique pas ici : glisse-le dans ta barre de favoris, puis clique-le sur parlamentum.org.</span></li>
       <li>Sur <b>parlamentum.org</b>, clique le favori. Une petite fenêtre apparaît en bas à gauche.</li>
-      <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page du parti ${partyLink()} (responsables), ton profil, tes entreprises, le marché.</li>
+      <li>Avec les menus du jeu, <b>sans recharger la page</b>, ouvre : la page du parti ${partyLink()}, puis le <b>profil de chaque membre</b> et ses entreprises, le classement <b>Stats</b> (facultatif), le marché. Le favori ne garde que les membres du parti.</li>
       <li>Clique <b>Copier le code</b>, puis colle-le ci-dessous.</li></ol>
     <details><summary>Le favori ne marche pas ? Version console</summary><p class="muted">F12 → Console, colle ce texte, Entrée, puis suis les mêmes étapes.</p><textarea readonly class="code">${esc(__CONSOLE_SCRIPT__)}</textarea></details>
     <textarea id="code" placeholder="Colle ici le code BRO1:…"></textarea>
     <div class="row"><button class="btn" data-act="import">Importer</button>${importMsg ? `<span class="msg">${importMsg}</span>` : ''}</div>
     ${pendingOwner ? `<div class="ask"><p>Ces entreprises sont arrivées sans propriétaire. À qui sont-elles ?</p><select id="owner">${owners.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select> <button class="btn" data-act="owner">Valider</button></div>` : ''}
     <p class="muted">Le code ne contient que des champs sur liste blanche : ni jeton de connexion, ni argent, ni pays réel. Chaque membre qui importe ses propres données partage sa fiche avec le parti.</p></section>
+  ${coverageCard()}
   <section class="card"><h2>Données</h2><div class="row"><button class="btn ghost" data-act="demo">Charger la démo</button><button class="btn ghost" data-act="reset">${resetArmed ? 'Confirmer : tout effacer' : 'Tout effacer'}</button></div>
     <p class="muted">Prototype : les données restent dans ce navigateur. À la mise en ligne, elles seront partagées entre les membres connectés avec Discord.</p></section>`;
+}
+
+function coverageCard(): string {
+  if (!S.party) return '';
+  const c = coverage(S);
+  return `<section class="card"><h2>Profils connus : ${c.known}/${c.total}</h2>
+    <p class="muted">${c.withCompanies} membre(s) avec toutes leurs usines connues. Pour compléter, ouvre dans le jeu le profil des membres suivants (le favori ouvert).</p>
+    ${c.missing.length ? `<p>${c.missing.map((m) => `<span class="tag">${esc(m.name)}</span>`).join(' ')}</p>` : '<p class="okm">✔ Tous les profils sont importés.</p>'}</section>`;
 }
 
 function bind() {

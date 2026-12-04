@@ -1,5 +1,5 @@
 // Lecture défensive des réponses du jeu → modèle à liste blanche. Tout champ inconnu est ignoré.
-import type { Company, Listing, Member, Party, Place, Profile } from './types';
+import type { Company, Listing, Member, Party, Place, Profile, PubCompany, WorldPlayer } from './types';
 
 type O = Record<string, unknown>;
 const o = (v: unknown): O => (v && typeof v === 'object' && !Array.isArray(v) ? (v as O) : {});
@@ -43,7 +43,30 @@ export function parseProfile(raw: unknown): Profile | null {
     work: Object.keys(work).length ? { shifts: n0(work.shifts), units: n0(work.units) } : null,
     war: Object.keys(war).length ? { damage: n0(war.damage), hits: n0(war.hits), wars: n0(war.wars) } : null,
     ministerRoles: arr(d.ministerRoles).flatMap((r) => (typeof r === 'string' ? [r] : [])),
+    topCompanies: parsePlayerCompanies(rec.topCompanies).slice(0, 3),
   };
+}
+
+/** Usines d'un joueur vues de l'extérieur : `record.topCompanies` du profil, ou GET /api/players/:id/companies. */
+export function parsePlayerCompanies(raw: unknown): PubCompany[] {
+  const list = Array.isArray(raw) ? raw : arr(o(raw).companies);
+  return list.map(o).flatMap((c) => {
+    const id = str(c.id), produces = str(c.produces);
+    if (!id || !produces) return [];
+    return [{ id, name: str(c.name) ?? '', produces, tier: str(c.tier) ?? 'T1', level: num(c.level) ?? 1,
+      regionName: str(c.regionName) ?? str(o(c.region).name) }];
+  });
+}
+
+/** Classement mondial (GET /api/world/players). Le filtrage aux membres du parti se fait à l'appel. */
+export function parseWorldPlayers(raw: unknown): WorldPlayer[] {
+  const list = Array.isArray(raw) ? raw : arr(o(raw).players);
+  return list.map(o).flatMap((p) => {
+    const id = str(p.id), name = str(p.name);
+    if (!id || !name) return [];
+    return [{ id, name, level: n0(p.level), strength: n0(p.strength), education: n0(p.education), economySkill: n0(p.economySkill),
+      xp: num(p.xp), citizenSince: str(p.citizenSince), inactiveAt: str(p.inactiveAt), citizenState: str(o(p.citizenState).name) }];
+  });
 }
 
 /** Réponse de /api/companies (ses propres entreprises). */

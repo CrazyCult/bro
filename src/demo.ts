@@ -1,6 +1,6 @@
 // Données de démonstration ENTIÈREMENT FICTIVES (parti, noms, usines), au format exact des
 // réponses du jeu. Elles passent par le même chemin que les vrais imports (parse → merge).
-import { parseCompanies, parseListings, parseParty, parseProfile } from './parse';
+import { parseCompanies, parseListings, parseParty, parsePlayerCompanies, parseProfile, parseWorldPlayers } from './parse';
 import { merge } from './store';
 import { emptyStore, type Store } from './types';
 
@@ -20,6 +20,9 @@ const FACTORIES = [
   { produces: 'FOOD', tier: 'T1' }, { produces: 'WEAPON', tier: 'T1' }, { produces: 'CONSTRUCTION_MATERIALS', tier: 'T1' },
   { produces: 'COAL_RAW', tier: 'T1' }, { produces: 'FOOD', tier: 'T2' },
 ];
+
+const TOP = [{ produces: 'TIMBER_RAW', tier: 'T1' }, { produces: 'COPPER_RAW', tier: 'T1' }, { produces: 'OIL_RAW', tier: 'T1' },
+  { produces: 'GRAIN_RAW', tier: 'T1' }, { produces: 'COTTON_RAW', tier: 'T1' }, { produces: 'IRON_RAW', tier: 'T1' }];
 
 export function demoStore(now = Date.now()): Store {
   seed = 42;
@@ -48,13 +51,23 @@ export function demoStore(now = Date.now()): Store {
       citizenState: { id: 'x', name: here.slug.startsWith('es') && !m.citizen ? 'España' : 'Republik Indonesia', color: '#c00' },
       region: here, citizenRegion: home,
       party: { id: 'cdemoparty0000000000000000', abbr: 'DEMO', name: 'Parti Démo', role: m.role },
-      companyCount: i < 8 ? 1 : 0, ministerRoles: i === 1 ? ['MINISTER_ECONOMY'] : [],
+      companyCount: i < 8 ? 1 : i < 12 ? 4 : 0, ministerRoles: i === 1 ? ['MINISTER_ECONOMY'] : [],
       record: { war: { damage: String(Math.floor(rnd() * 90000)), hits: Math.floor(rnd() * 300), wars: Math.floor(rnd() * 6), weapons: 0 },
         work: { shifts: Math.floor(rnd() * 400), units: String(Math.floor(rnd() * 30000)) },
-        employer: { id: 'e', name: pick(['IRON MINE', 'PT. NUSANTARA FOOD', 'Bumi Resource']), produces: pick(['IRON_RAW', 'FOOD']), ownerName: '?' } },
+        employer: { id: 'e', name: pick(['IRON MINE', 'PT. NUSANTARA FOOD', 'Bumi Resource']), produces: pick(['IRON_RAW', 'FOOD']), ownerName: '?' },
+        // Aperçu des 3 plus grosses usines, visible sur le profil (membres 8 à 11).
+        topCompanies: i >= 8 && i < 12 ? TOP.slice(i - 8, i - 5).map((t, k) => ({ id: `cdemotop${i}${k}${'z'.repeat(16)}`, name: `Usine ${t.produces}`, type: 'RAW', ...t, level: 1 + k })) : [] },
     });
   }).flatMap((p) => (p ? [p] : []));
   merge(s, { v: 1, at, by: null, party, profiles, listings: [], companies: null });
+  // Toutes les usines des membres 10 et 11, vues sur leur page profil → entreprises.
+  const playerCompanies = [10, 11].map((i) => ({ playerId: members[i]!.id, list: parsePlayerCompanies(TOP.slice(0, 4).map((t, k) => ({
+    id: `cdemopc${i}${k}${'w'.repeat(17)}`, name: `Usine ${t.produces}`, type: 'RAW', ...t, level: 2 + k, regionName: REGIONS[k % 4]!.name }))) }));
+  // Classement Stats : compétences des membres sans profil importé (18 à 23) + un non-membre, écarté à la fusion.
+  const stats = parseWorldPlayers({ total: 7, players: [...members.slice(18), { id: 'cdemooutsider0000000000000', name: 'Étranger', level: 40 }].map((m) => ({
+    id: m.id, name: m.name, level: m.level, strength: Math.floor(rnd() * 60), education: Math.floor(rnd() * 60), economySkill: 5 + Math.floor(rnd() * 50),
+    xp: 1000 + Math.floor(rnd() * 50000), citizenSince: ago(24 * 30), inactiveAt: m.name === 'Zoé' ? ago(24 * 9) : null, citizenState: { name: 'Republik Indonesia' } })) });
+  merge(s, { v: 1, at, by: null, party: null, profiles: [], listings: [], companies: null, playerCompanies, stats });
   // Fiches partagées : 8 membres ont importé leurs entreprises.
   FACTORIES.forEach((f, i) => {
     const m = members[i]!;
